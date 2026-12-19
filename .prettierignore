@@ -11,3 +11,6 @@
 *.log
 
 docs/
+
+# Generated modernization tooling files
+.github/modernize/.runtime/
