@@ -206,3 +206,86 @@ integrating the model with backend APIs.
 The Resource model now provides a shared structure for four
 resource types with conditional validation, tag normalization,
 ownership fields and database index definitions.
+
+---
+
+## Activity 3 — Authentication and API Security
+
+**Date:** 19–20 December 2026  
+**Tool:** CodeZero VS Code Extension  
+**AI Provider:** GitHub Copilot
+
+### Objective
+
+Implement Auth0 authentication for the Express API and React
+client. Verify access tokens on protected requests and confirm
+the signed-in user's identity with the API before opening the
+workspace.
+
+### CodeZero's contribution
+
+- Added backend JWT verification with the configured Auth0
+  issuer and audience and the RS256 signing algorithm.
+- Added the protected `GET /api/auth/me` endpoint, which
+  returns the verified subject and rejects machine-to-machine
+  identities. The health endpoint remains public.
+- Integrated the official Auth0 React SDK for Universal Login,
+  logout and default in-memory token handling.
+- Added a client request to `/api/auth/me`; the workspace is
+  displayed only when its verified user ID matches the Auth0
+  subject.
+- Added automated authentication tests using locally signed
+  JWTs and an isolated HTTPS issuer.
+
+### Review and improvements
+
+The implementation was reviewed with AI assistance. Based on
+the review findings and local testing, I requested the
+following corrections from CodeZero.
+
+| Area | Review finding | Correction |
+| --- | --- | --- |
+| Issuer validation | The initial backend configuration did not explicitly require an absolute HTTPS issuer URL. | Startup now rejects malformed or insecure issuer URLs without printing configuration values. |
+| Machine identities | The initial check relied on the client-credentials subject suffix and did not also check the verified `gty` claim. | The user-specific middleware rejects `gty: client-credentials` and subjects ending in `@clients`. |
+| HTTP errors | The initial error handler did not preserve all expected client error statuses or a 401 challenge. | Safe JSON handling preserves 400, 403 and 413, returns a generic 500, and includes a Bearer challenge for 401. |
+| Missing-subject test | Review found that the token helper's default subject could accidentally remain in a test intended to omit it. | The test case was revised to explicitly produce a token without a subject. |
+| React lifecycle | ESLint flagged synchronous state updates in the authentication effect. | Backend verification was moved to a separately mounted component keyed by the Auth0 subject; stale requests are aborted or ignored. |
+| Error handling | The API helper discarded the original caught error. | The generic API error now preserves the cause while retaining safe user-facing messages and AbortError behavior. |
+| Profile picture | A failed external avatar URL could leave a broken image visible. | The dashboard now falls back to a purple initials avatar for missing or failed images. |
+| Landing page | The logo appeared both in the navigation and above the hero heading. | The duplicate hero logo was removed while retaining the navigation branding and tagline. |
+| Session restoration | Browser testing showed that Auth0 session restoration can be affected by third-party cookie restrictions. | This remains a browser-dependent limitation; the tested browser restored the session when third-party cookies were permitted. |
+
+### Developer decisions
+
+- Keep the API health endpoint public and protect user-specific
+  access with verified token claims.
+- Use the Auth0 SDK's default in-memory storage; do not persist
+  access tokens in browser storage.
+- Require the API identity response to match the Auth0 `sub`
+  before displaying the workspace.
+- Keep authentication tests isolated from live Auth0 and Atlas
+  services, and keep frontend browser checks separate from
+  automated backend tests.
+
+### Verification
+
+I ran the backend test suite locally, and all 47 tests passed.
+The frontend production build also completed successfully.
+
+ESLint identified two issues related to React state updates
+and error handling. Both were addressed during the review.
+
+I manually tested login, logout, the authenticated workspace,
+profile avatar rendering and session restoration. Refreshing
+the page initially returned me to the landing page. Allowing
+third-party cookies for localhost resolved this in the
+tested browser.
+
+### Outcome
+
+Auth0 now protects the API identity endpoint, and the React
+workspace requires matching Auth0 and backend identities. The
+implementation has automated backend authentication tests and
+separately reported manual frontend verification. Browser
+session restoration may still depend on third-party cookie
+settings.
