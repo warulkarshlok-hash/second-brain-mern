@@ -158,3 +158,6 @@ vite.config.ts.timestamp-*
 
 # Local VS Code settings
 .vscode/
+
+# CodeZero local workspace
+.code0/
