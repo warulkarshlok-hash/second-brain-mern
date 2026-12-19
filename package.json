@@ -1,0 +1,28 @@
+{
+  "name": "second-brain",
+  "version": "1.0.0",
+  "description": "A full-stack MERN personal knowledge management platform to capture, organize, search and retrieve notes, bookmarks, articles and YouTube resources in one workspace.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/warulkarshlok-hash/second-brain-mern.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/warulkarshlok-hash/second-brain-mern/issues"
+  },
+  "homepage": "https://github.com/warulkarshlok-hash/second-brain-mern#readme",
+  "private": true,
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
