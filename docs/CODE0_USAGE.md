@@ -38,3 +38,85 @@ Record actual results here after performing each check. These are planned checks
 ### Outcome
 
 The [architecture decision document](ARCHITECTURE.md) defines the first release. The first implementation milestone is authenticated capture and retrieval for two independent accounts. No application code was generated during this CodeZero activity.
+
+---
+
+## Activity 2 — MongoDB Atlas Integration
+
+**Date:** 19 December 2026
+
+**Tool:** CodeZero VS Code Extension
+
+**AI Provider:** GitHub Copilot
+
+### Objective
+
+Integrate MongoDB Atlas with the existing Express application
+while ensuring that the server starts only after a successful
+database connection.
+
+### How I used CodeZero
+
+I asked CodeZero to review the existing backend structure,
+project architecture and environment configuration template
+before implementing database connectivity using Mongoose.
+
+I requested an implementation plan first and reviewed its
+recommendations before approving the changes.
+
+### CodeZero's contribution
+
+- Created a reusable database connection function.
+- Implemented asynchronous connectivity using Mongoose.
+- Added validation for the MongoDB connection string.
+- Updated the server startup sequence.
+- Implemented database connection failure handling.
+
+### Files involved
+
+- server/src/config/db.js
+- server/src/server.js
+- server/.env.example (manually configured)
+
+### Review and improvements
+
+During a review assisted by ChatGPT, I identified that the
+initial implementation displayed the same generic error
+message for missing configuration and connection failures.
+
+I updated the error handling to distinguish these scenarios
+while keeping sensitive database information private.
+
+I also separated HTTP server startup errors from database
+connection errors.
+
+### Independent verification
+
+I tested the implementation locally using valid and
+intentionally invalid environment configurations.
+
+| Test case | Actual outcome | Result |
+| --- | --- | --- |
+| Valid MongoDB URI | Database connected successfully | Passed |
+| Missing MongoDB URI | Configuration error displayed | Passed |
+| Unreachable database | Connection failure handled | Passed |
+| Failed startup | Process terminated with exit code 1 | Passed |
+| Startup sequence | Database connected before Express started | Passed |
+| Credential protection | No credentials appeared in tested logs | Passed |
+
+The failure scenarios were tested using temporary environment
+variable overrides without modifying the original .env file.
+
+### Final outcome
+
+The backend connects successfully to MongoDB Atlas before
+accepting API requests. Missing configuration and connection
+failures are handled with clear error messages and a non-zero
+exit status.
+
+### Key learning
+
+This activity helped me understand asynchronous server
+initialization, database connection management, environment
+variables and the importance of independently testing
+AI-generated implementations.
