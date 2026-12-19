@@ -7,7 +7,10 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev:client": "npm run dev --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "dev": "concurrently -k npm:dev:client npm:dev:server",
+    "build": "npm run build --prefix client"
   },
   "repository": {
     "type": "git",
