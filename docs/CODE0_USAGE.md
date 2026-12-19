@@ -41,7 +41,7 @@ The [architecture decision document](ARCHITECTURE.md) defines the first release.
 
 ---
 
-## Activity 2 — MongoDB Atlas Integration
+## # Activity 2 — MongoDB Integration and Resource Data Modelling
 
 **Date:** 19 December 2026
 
@@ -120,3 +120,89 @@ This activity helped me understand asynchronous server
 initialization, database connection management, environment
 variables and the importance of independently testing
 AI-generated implementations.
+
+### Resource Schema Development
+
+After successfully integrating MongoDB Atlas, I used CodeZero
+to assist with designing and implementing a shared Mongoose
+Resource model for notes, bookmarks, articles and YouTube videos.
+
+I provided the required fields, validation constraints and
+indexing strategy based on the existing project architecture.
+
+### CodeZero's Contribution
+
+- Generated a reusable Mongoose Resource schema.
+- Implemented resource-specific conditional validation.
+- Added tag normalization and duplicate tag removal.
+- Configured immutable ownership and resource type fields.
+- Implemented compound and partial unique indexes.
+- Added automatic timestamps and default field values.
+
+### Files Involved
+
+- server/src/models/Resource.js
+
+### Review and Improvements
+
+During a code review assisted by ChatGPT, I identified several
+areas requiring improvement in the generated implementation.
+
+| Area | Finding | Improvement |
+| --- | --- | --- |
+| Note validation | Missing content could bypass custom validation | Added conditional required validation |
+| Tag validation | Non-array inputs could be automatically converted | Disabled automatic non-array casting |
+| Equality comparisons | Loose equality conflicted with ESLint rules | Replaced with strict equality |
+| Database indexing | Compound index matched retrieval requirements | Retained implementation |
+| Duplicate prevention | Partial unique index supported multiple notes | Retained for database testing |
+
+### Verification
+
+- Successfully executed frontend and backend ESLint checks.
+- Verified consistent formatting using Prettier.
+- Reviewed the index definitions against the documented architecture.
+
+### Automated Testing and Independent Verification
+
+I executed 29 automated tests locally to verify the Resource
+model implementation and its database constraints.
+
+The test suite was prepared with ChatGPT assistance using
+Node.js's built-in test runner and mongodb-memory-server-core.
+
+| Test Category | Passed | Failed |
+| --- | --- | --- |
+| Schema validation | 24 | 0 |
+| MongoDB integration | 5 | 0 |
+| Total | 29 | 0 |
+
+The tests verified:
+
+- Required fields and resource-specific validation.
+- Empty and whitespace-only note rejection.
+- URL validation and YouTube video ID validation.
+- Tag normalization and duplicate removal.
+- Default resource properties.
+- Multiple notes belonging to the same user.
+- Duplicate URL prevention for individual users.
+- Independent URL storage across different users.
+- Duplicate prevention during resource updates.
+
+Database integration tests were executed using an isolated
+MongoDB instance without affecting the Atlas application database.
+
+### Final Verification Outcome
+
+All 29 automated tests passed successfully in my local
+development environment.
+
+This activity demonstrated the importance of reviewing
+AI-generated implementations, identifying validation gaps
+and independently verifying database behaviour before
+integrating the model with backend APIs.
+
+### Outcome
+
+The Resource model now provides a shared structure for four
+resource types with conditional validation, tag normalization,
+ownership fields and database index definitions.

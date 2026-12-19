@@ -13,7 +13,8 @@
     "build": "npm run build --prefix client",
     "lint": "npm run lint --prefix client && npm run lint --prefix server",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test": "npm test --prefix server"
   },
   "repository": {
     "type": "git",
