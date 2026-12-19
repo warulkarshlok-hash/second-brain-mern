@@ -1,10 +1,20 @@
 import "dotenv/config";
 import app from "./app.js";
 import { connectDatabase } from "./config/db.js";
+import { validateAuthConfig } from "./middleware/auth.js";
 
 const PORT = process.env.PORT || 5000;
 
 async function startServer() {
+  try {
+    validateAuthConfig();
+  } catch {
+    console.error(
+      "Auth0 configuration error: configure AUTH0_ISSUER_BASE_URL with a valid HTTPS URL and set AUTH0_AUDIENCE",
+    );
+    process.exit(1);
+  }
+
   try {
     await connectDatabase();
     console.log("MongoDB connected successfully");
