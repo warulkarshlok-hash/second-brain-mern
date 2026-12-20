@@ -1,28 +1,69 @@
 @import "tailwindcss";
 
 @theme {
-  --color-primary: #6d4aff;
-  --color-primary-hover: #5938e8;
-  --color-background: #f8f9fc;
-  --color-surface: #ffffff;
-  --color-heading: #171923;
-  --color-muted: #64748b;
-  --color-border: #e2e8f0;
-  --color-success: #16a34a;
-  --color-danger: #dc2626;
+  --color-primary: var(--app-primary);
+  --color-primary-foreground: var(--app-primary-foreground);
+  --color-primary-hover: var(--app-primary-hover);
+  --color-background: var(--app-background);
+  --color-sidebar: var(--app-sidebar);
+  --color-surface: var(--app-surface);
+  --color-heading: var(--app-heading);
+  --color-muted: var(--app-muted);
+  --color-border: var(--app-border);
+  --color-success: var(--app-success);
+  --color-danger: var(--app-danger);
+}
+
+:root {
+  color-scheme: light;
+  --app-primary: #6d4aff;
+  --app-primary-foreground: #ffffff;
+  --app-primary-hover: #5938e8;
+  --app-background: #f8f9fc;
+  --app-sidebar: #ffffff;
+  --app-surface: #ffffff;
+  --app-heading: #18181b;
+  --app-muted: #64748b;
+  --app-border: #e5e7eb;
+  --app-success: #15803d;
+  --app-danger: #b91c1c;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --app-primary: #9275ff;
+  --app-primary-foreground: #181024;
+  --app-primary-hover: #a58dff;
+  --app-background: #101114;
+  --app-sidebar: #15171c;
+  --app-surface: #1a1d24;
+  --app-heading: #f4f4f5;
+  --app-muted: #a1a1aa;
+  --app-border: #2a2d36;
+  --app-success: #4ade80;
+  --app-danger: #f87171;
 }
 
 @layer base {
+  html {
+    min-width: 320px;
+    background-color: var(--color-background);
+  }
+
   body {
     margin: 0;
-    min-width: 320px;
     min-height: 100vh;
     background-color: var(--color-background);
     color: var(--color-heading);
     font-family: system-ui, sans-serif;
+    overflow-x: clip;
   }
 
   button:not(:disabled) {
     cursor: pointer;
+  }
+
+  :focus-visible {
+    outline-color: var(--color-primary);
   }
 }

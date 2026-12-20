@@ -11,6 +11,17 @@
     />
 
     <title>Second Brain | Personal Knowledge Management</title>
+    <script>
+      try {
+        if (localStorage.getItem("second-brain-theme") === "dark") {
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch (error) {
+        if (error.name !== "SecurityError") {
+          throw error;
+        }
+      }
+    </script>
   </head>
 
   <body>
