@@ -1,9 +1,16 @@
 const youtubeHostnames = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"]);
 const trackingParameterNames = new Set(["fbclid", "gclid"]);
 
+export class ResourceUrlError extends TypeError {
+  constructor(message, options) {
+    super(message, options);
+    this.name = "ResourceUrlError";
+  }
+}
+
 function parseHttpUrl(input) {
   if (typeof input !== "string" || input.trim().length === 0) {
-    throw new TypeError("URL must be a nonblank HTTP or HTTPS URL");
+    throw new ResourceUrlError("URL must be a nonblank HTTP or HTTPS URL");
   }
 
   const originalUrl = input.trim();
@@ -12,7 +19,7 @@ function parseHttpUrl(input) {
   try {
     parsedUrl = new URL(originalUrl);
   } catch (cause) {
-    throw new TypeError("URL must be a valid absolute HTTP or HTTPS     URL", { cause });
+    throw new ResourceUrlError("URL must be a valid absolute HTTP or HTTPS URL", { cause });
   }
 
   if (
@@ -21,7 +28,7 @@ function parseHttpUrl(input) {
     parsedUrl.username ||
     parsedUrl.password
   ) {
-    throw new TypeError("URL must be a valid HTTP or HTTPS URL without credentials");
+    throw new ResourceUrlError("URL must be a valid HTTP or HTTPS URL without credentials");
   }
 
   return { originalUrl, parsedUrl };
@@ -47,7 +54,7 @@ function removeTrackingParameters(url) {
 function getYouTubeVideoId(url) {
   const hostname = url.hostname.toLowerCase();
   if (!youtubeHostnames.has(hostname)) {
-    throw new TypeError("Unsupported YouTube hostname");
+    throw new ResourceUrlError("Unsupported YouTube hostname");
   }
 
   let videoId = null;
@@ -62,11 +69,11 @@ function getYouTubeVideoId(url) {
   }
 
   if (videoId === null) {
-    throw new TypeError("YouTube resource URL must identify a supported video");
+    throw new ResourceUrlError("YouTube resource URL must identify a supported video");
   }
 
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-    throw new TypeError("YouTube video ID must contain exactly 11 valid characters");
+    throw new ResourceUrlError("YouTube video ID must contain exactly 11 valid characters");
   }
 
   return videoId;
@@ -83,7 +90,7 @@ export function processResourceUrl(type, input) {
   }
 
   if (!["bookmark", "article", "youtube"].includes(type)) {
-    throw new TypeError("Unsupported resource type");
+    throw new ResourceUrlError("Unsupported resource type");
   }
 
   const { originalUrl, parsedUrl } = parseHttpUrl(input);

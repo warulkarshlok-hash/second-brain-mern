@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "node:http";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import app from "../src/app.js";
 import { validateAuthConfig } from "../src/middleware/auth.js";
+import { createToken } from "./helpers/auth.js";
 
 const issuer = process.env.AUTH0_ISSUER_BASE_URL;
 const audience = process.env.AUTH0_AUDIENCE;
@@ -30,29 +31,6 @@ after(async () => {
     });
   }
 });
-
-function createToken(claims = {}, key = privateKey) {
-  const now = Math.floor(Date.now() / 1000);
-  const header = {
-    alg: "RS256",
-    typ: "JWT",
-    kid: jwks.keys[0]?.kid,
-  };
-  const payload = {
-    iss: issuer,
-    aud: audience,
-    sub: "auth0|test-user",
-    iat: now,
-    exp: now + 300,
-    ...claims,
-  };
-  const encoded = [header, payload].map((part) =>
-    Buffer.from(JSON.stringify(part)).toString("base64url"),
-  );
-  const input = encoded.join(".");
-  const signature = sign("RSA-SHA256", Buffer.from(input), key).toString("base64url");
-  return `${input}.${signature}`;
-}
 
 async function request(path, token) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
