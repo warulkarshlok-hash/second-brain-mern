@@ -10,6 +10,10 @@ import {
 
 const defaultLimit = 20;
 const maximumLimit = 50;
+const resourceTypes = new Set(["note", "bookmark", "article", "youtube"]);
+const views = new Set(["all", "inbox", "favourites"]);
+const sortOrders = new Set(["newest", "oldest"]);
+const listQueryParameters = new Set(["q", "type", "tag", "view", "sort", "page", "limit"]);
 
 function sendResourceError(error, res, next) {
   if (error instanceof ResourceValidationError || error.name === "ValidationError") {
@@ -41,6 +45,71 @@ function serializeResource(resource) {
   return value;
 }
 
+function parseListQuery(query) {
+  for (const [key, value] of Object.entries(query)) {
+    if (!listQueryParameters.has(key)) {
+      throw new ResourceValidationError("Unsupported list query parameter");
+    }
+
+    if (typeof value !== "string") {
+      throw new ResourceValidationError(`${key} must be provided once as a string`);
+    }
+  }
+
+  const q = query.q?.trim() || undefined;
+  if (q && q.length > 100) {
+    throw new ResourceValidationError("q cannot exceed 100 characters");
+  }
+
+  if (query.type !== undefined && !resourceTypes.has(query.type)) {
+    throw new ResourceValidationError("type is not supported");
+  }
+
+  const tag = query.tag?.trim().toLowerCase();
+  if (query.tag !== undefined && (!tag || tag.length > 32)) {
+    throw new ResourceValidationError("tag must contain between 1 and 32 characters");
+  }
+
+  const view = query.view ?? "all";
+  if (!views.has(view)) {
+    throw new ResourceValidationError("view must be all, inbox or favourites");
+  }
+
+  const sort = query.sort ?? "newest";
+  if (!sortOrders.has(sort)) {
+    throw new ResourceValidationError("sort must be newest or oldest");
+  }
+
+  function parsePositiveInteger(value, fallback, field) {
+    if (value === undefined) {
+      return fallback;
+    }
+
+    if (!/^[1-9]\d*$/.test(value)) {
+      throw new ResourceValidationError(`${field} must be a positive integer`);
+    }
+
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed)) {
+      throw new ResourceValidationError(`${field} must be a positive safe integer`);
+    }
+
+    return parsed;
+  }
+
+  const page = parsePositiveInteger(query.page, 1, "page");
+  const limit = parsePositiveInteger(query.limit, defaultLimit, "limit");
+  if (limit > maximumLimit) {
+    throw new ResourceValidationError("limit cannot exceed 50");
+  }
+
+  if (!Number.isSafeInteger((page - 1) * limit)) {
+    throw new ResourceValidationError("Requested page offset is too large");
+  }
+
+  return { q, type: query.type, tag, view, sort, page, limit };
+}
+
 export async function create(req, res, next) {
   try {
     const resource = await createResource(req.userId, req.body);
@@ -55,28 +124,14 @@ export async function create(req, res, next) {
 
 export async function list(req, res, next) {
   try {
-    const queryKeys = Object.keys(req.query);
-    if (queryKeys.some((key) => key !== "limit")) {
-      throw new ResourceValidationError("Only the limit query parameter is supported");
-    }
-
-    const rawLimit = req.query.limit;
-    let limit = defaultLimit;
-    if (rawLimit !== undefined) {
-      if (typeof rawLimit !== "string" || !/^[1-9]\d*$/.test(rawLimit)) {
-        throw new ResourceValidationError("limit must be a positive integer");
-      }
-
-      limit = Number(rawLimit);
-      if (!Number.isSafeInteger(limit) || limit > maximumLimit) {
-        throw new ResourceValidationError("limit cannot exceed 50");
-      }
-    }
-
-    const resources = await listResources(req.userId, limit);
+    const options = parseListQuery(req.query);
+    const { resources, total } = await listResources(req.userId, options);
     return res.status(200).json({
       success: true,
-      resources: resources.map(serializeResource),
+      items: resources.map(serializeResource),
+      page: options.page,
+      limit: options.limit,
+      total,
     });
   } catch (error) {
     return sendResourceError(error, res, next);

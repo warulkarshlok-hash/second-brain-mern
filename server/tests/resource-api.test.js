@@ -278,7 +278,7 @@ test("lists only the authenticated user's resources and accepts a bounded limit"
 
   const limited = await request("/api/resources?limit=1", { userId: "auth0|list-a" });
   assert.equal(limited.status, 200);
-  const items = (await limited.json()).resources;
+  const items = (await limited.json()).items;
   assert.equal(items.length, 1);
   assert.equal(items[0].url, "https://example.com/list-b");
   assert.equal(items[0].ownerId, undefined);
@@ -286,28 +286,248 @@ test("lists only the authenticated user's resources and accepts a bounded limit"
 
   const allOwned = await request("/api/resources?limit=2", { userId: "auth0|list-a" });
   assert.deepEqual(
-    (await allOwned.json()).resources.map(({ url }) => url),
+    (await allOwned.json()).items.map(({ url }) => url),
     ["https://example.com/list-b", "https://example.com/list-a"],
   );
 
   const maximumLimit = await request("/api/resources?limit=50", { userId: "auth0|list-a" });
   assert.equal(maximumLimit.status, 200);
-  assert.equal((await maximumLimit.json()).resources.length, 2);
+  assert.equal((await maximumLimit.json()).items.length, 2);
 
   const empty = await request("/api/resources", { userId: "auth0|no-resources" });
-  assert.deepEqual((await empty.json()).resources, []);
+  const emptyBody = await empty.json();
+  assert.deepEqual(emptyBody.items, []);
+  assert.deepEqual(
+    {
+      success: emptyBody.success,
+      page: emptyBody.page,
+      limit: emptyBody.limit,
+      total: emptyBody.total,
+    },
+    { success: true, page: 1, limit: 20, total: 0 },
+  );
 });
 
-for (const limit of ["0", "-1", "1.5", "51", "1&limit=2", "abc"]) {
-  test(`rejects invalid listing limit ${limit}`, async () => {
-    const response = await request(`/api/resources?limit=${limit}`);
+for (const query of [
+  "limit=0",
+  "limit=-1",
+  "limit=1.5",
+  "limit=51",
+  "limit=abc",
+  "limit=1&limit=2",
+  "q=first&q=second",
+  "view=all&view=inbox",
+  "page=0",
+  "page=-1",
+  "page=1.5",
+  "page=9007199254740991&limit=50",
+  "page=9007199254740992",
+  `q=${"a".repeat(101)}`,
+  "tag=%20",
+  `tag=${"a".repeat(33)}`,
+  "type=invalid",
+  "view=archive",
+  "sort=random",
+  "q%5Bterm%5D=test",
+  "type=note&type=bookmark",
+]) {
+  test(`rejects invalid listing query ${query.slice(0, 40)}`, async () => {
+    const response = await request(`/api/resources?${query}`);
     assert.equal(response.status, 400);
   });
 }
 
 test("rejects unsupported list query parameters", async () => {
-  const response = await request("/api/resources?type=note");
+  const response = await request("/api/resources?unexpected=value");
   assert.equal(response.status, 400);
+});
+
+test("searches titles, descriptions, note content and article annotations case-insensitively", async () => {
+  const ownerId = "auth0|search-fields-owner";
+  const title = await createBookmark(ownerId, "https://example.com/search-title", "Sliding Window");
+  const titleId = (await title.json()).resource._id;
+
+  const description = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: {
+      type: "bookmark",
+      title: "Description field",
+      description: "Important personal context",
+      url: "https://example.com/search-description",
+    },
+  });
+  const descriptionId = (await description.json()).resource._id;
+
+  const note = await createNote(ownerId, { content: "Remember the Binary Search pattern" });
+  const noteId = (await note.json()).resource._id;
+
+  const article = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: {
+      type: "article",
+      title: "Article",
+      content: "My interview annotations",
+      url: "https://example.com/search-annotations",
+    },
+  });
+  const articleId = (await article.json()).resource._id;
+
+  for (const [phrase, expectedId] of [
+    ["sliding window", titleId],
+    ["PERSONAL CONTEXT", descriptionId],
+    ["binary search", noteId],
+    ["INTERVIEW ANNOTATIONS", articleId],
+  ]) {
+    const response = await request(`/api/resources?q=${encodeURIComponent(phrase)}`, {
+      userId: ownerId,
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.total, 1);
+    assert.equal(body.items[0]._id, expectedId);
+  }
+});
+
+test("searches tags and treats regular-expression characters literally", async () => {
+  const ownerId = "auth0|search-literal-owner";
+  const matching = await createNote(ownerId, { title: "Programming guide", tags: ["c++"] });
+  const matchingId = (await matching.json()).resource._id;
+  await createNote(ownerId, { title: "C guide", tags: ["c"] });
+
+  const byTag = await request("/api/resources?q=c%2B%2B", { userId: ownerId });
+  assert.equal(byTag.status, 200);
+  const body = await byTag.json();
+  assert.equal(body.total, 1);
+  assert.equal(body.items[0]._id, matchingId);
+});
+
+test("filters by type, exact normalized tag, inbox and favourites, including combinations", async () => {
+  const ownerId = "auth0|search-filters-owner";
+  const matching = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: {
+      type: "youtube",
+      title: "Sliding window video",
+      url: "https://youtu.be/QwErTy123_9",
+      tags: [" DSA "],
+      isFavourite: true,
+      status: "inbox",
+    },
+  });
+  const matchingId = (await matching.json()).resource._id;
+
+  await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: {
+      type: "youtube",
+      title: "Unorganized other tag",
+      url: "https://youtu.be/AbCdEf_1234",
+      tags: ["javascript"],
+      isFavourite: true,
+      status: "organized",
+    },
+  });
+  await createNote(ownerId, { title: "Sliding window note", tags: ["dsa"] });
+
+  const type = await request("/api/resources?type=youtube", { userId: ownerId });
+  assert.equal((await type.json()).total, 2);
+  const exactTag = await request("/api/resources?tag=%20DSA%20", { userId: ownerId });
+  assert.equal((await exactTag.json()).total, 2);
+  const exactNotPartial = await request("/api/resources?tag=java", { userId: ownerId });
+  assert.equal((await exactNotPartial.json()).total, 0);
+
+  const inbox = await request("/api/resources?view=inbox", { userId: ownerId });
+  assert.equal((await inbox.json()).total, 2);
+  const favourites = await request("/api/resources?view=favourites", { userId: ownerId });
+  assert.equal((await favourites.json()).total, 2);
+
+  const combined = await request(
+    "/api/resources?q=sliding&type=youtube&tag=dsa&view=favourites&sort=newest&page=1&limit=20",
+    { userId: ownerId },
+  );
+  assert.equal(combined.status, 200);
+  const body = await combined.json();
+  assert.equal(body.total, 1);
+  assert.equal(body.items[0]._id, matchingId);
+});
+
+test("sorts newest and oldest with deterministic ID tie-breaking", async () => {
+  const ownerId = "auth0|search-sort-owner";
+  const first = await createBookmark(ownerId, "https://example.com/sort-first");
+  const second = await createBookmark(ownerId, "https://example.com/sort-second");
+  const third = await createBookmark(ownerId, "https://example.com/sort-third");
+  const ids = [
+    (await first.json()).resource._id,
+    (await second.json()).resource._id,
+    (await third.json()).resource._id,
+  ];
+  const sameTime = new Date("2026-01-01T00:00:00.000Z");
+  await Resource.updateMany(
+    { _id: { $in: ids } },
+    { $set: { createdAt: sameTime } },
+    { timestamps: false },
+  );
+
+  const newest = await request("/api/resources?sort=newest", { userId: ownerId });
+  assert.deepEqual(
+    (await newest.json()).items.map((item) => item._id),
+    [...ids].sort().reverse(),
+  );
+  const oldest = await request("/api/resources?sort=oldest", { userId: ownerId });
+  assert.deepEqual(
+    (await oldest.json()).items.map((item) => item._id),
+    [...ids].sort(),
+  );
+});
+
+test("paginates with matching totals and returns empty results for later pages", async () => {
+  const ownerId = "auth0|search-pagination-owner";
+  for (let index = 0; index < 5; index += 1) {
+    await createNote(ownerId, { title: `Pagination ${index}` });
+  }
+
+  const defaultPage = await request("/api/resources", { userId: ownerId });
+  const defaultBody = await defaultPage.json();
+  assert.deepEqual(
+    { page: defaultBody.page, limit: defaultBody.limit, total: defaultBody.total },
+    { page: 1, limit: 20, total: 5 },
+  );
+
+  const secondPage = await request("/api/resources?page=2&limit=2", { userId: ownerId });
+  const secondBody = await secondPage.json();
+  assert.equal(secondBody.items.length, 2);
+  assert.equal(secondBody.total, 5);
+  assert.equal(secondBody.page, 2);
+  assert.equal(secondBody.limit, 2);
+
+  const beyond = await request("/api/resources?page=4&limit=2", { userId: ownerId });
+  const beyondBody = await beyond.json();
+  assert.deepEqual(beyondBody.items, []);
+  assert.equal(beyondBody.total, 5);
+
+  const noMatches = await request("/api/resources?q=not%20present", { userId: ownerId });
+  assert.equal((await noMatches.json()).total, 0);
+  const emptyQuery = await request("/api/resources?q=%20%20", { userId: ownerId });
+  assert.equal((await emptyQuery.json()).total, 5);
+});
+
+test("search results and totals are isolated to the authenticated user", async () => {
+  const ownerId = "auth0|search-isolation-owner";
+  await createNote(ownerId, { title: "Private search phrase" });
+  await createNote("auth0|search-isolation-other", { title: "Private search phrase" });
+
+  const response = await request("/api/resources?q=private%20search", { userId: ownerId });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.total, 1);
+  assert.equal(body.items.length, 1);
+  assert.equal(body.items[0].ownerId, undefined);
+  assert.equal(body.items[0].normalizedUrl, undefined);
+  assert.equal(body.items[0].__v, undefined);
 });
 
 test("retrieves a resource owned by the authenticated user", async () => {

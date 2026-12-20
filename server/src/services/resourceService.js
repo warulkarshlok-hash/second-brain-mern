@@ -149,8 +149,46 @@ export async function createResource(ownerId, input) {
   }
 }
 
-export async function listResources(ownerId, limit) {
-  return Resource.find({ ownerId }).sort({ createdAt: -1, _id: -1 }).limit(limit);
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export async function listResources(ownerId, options) {
+  const filter = { ownerId };
+
+  if (options.type) {
+    filter.type = options.type;
+  }
+
+  if (options.tag) {
+    filter.tags = options.tag;
+  }
+
+  if (options.view === "inbox") {
+    filter.status = "inbox";
+  } else if (options.view === "favourites") {
+    filter.isFavourite = true;
+  }
+
+  if (options.q) {
+    const phrase = new RegExp(escapeRegex(options.q), "i");
+    filter.$or = [
+      { title: phrase },
+      { description: phrase },
+      { content: phrase },
+      { tags: phrase },
+    ];
+  }
+
+  const direction = options.sort === "oldest" ? 1 : -1;
+  const sort = { createdAt: direction, _id: direction };
+  const skip = (options.page - 1) * options.limit;
+  const [resources, total] = await Promise.all([
+    Resource.find(filter).sort(sort).skip(skip).limit(options.limit),
+    Resource.countDocuments(filter),
+  ]);
+
+  return { resources, total };
 }
 
 export async function getResource(ownerId, resourceId) {
