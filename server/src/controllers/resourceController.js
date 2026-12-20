@@ -1,9 +1,11 @@
 import {
   createResource,
+  deleteResource,
   getResource,
   listResources,
   ResourceServiceError,
   ResourceValidationError,
+  updateResource,
 } from "../services/resourceService.js";
 
 const defaultLimit = 20;
@@ -88,6 +90,27 @@ export async function getById(req, res, next) {
       success: true,
       resource: serializeResource(resource),
     });
+  } catch (error) {
+    return sendResourceError(error, res, next);
+  }
+}
+
+export async function update(req, res, next) {
+  try {
+    const resource = await updateResource(req.userId, req.params.id, req.body);
+    return res.status(200).json({
+      success: true,
+      resource: serializeResource(resource),
+    });
+  } catch (error) {
+    return sendResourceError(error, res, next);
+  }
+}
+
+export async function remove(req, res, next) {
+  try {
+    await deleteResource(req.userId, req.params.id);
+    return res.status(204).end();
   } catch (error) {
     return sendResourceError(error, res, next);
   }

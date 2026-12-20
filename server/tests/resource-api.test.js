@@ -67,6 +67,14 @@ async function createBookmark(userId, url, title = "Reference") {
   });
 }
 
+async function createNote(userId, body = {}) {
+  return request("/api/resources", {
+    method: "POST",
+    userId,
+    body: { type: "note", title: "Test note", content: "Original content", ...body },
+  });
+}
+
 test("resource endpoints require a verified user access token", async () => {
   const response = await fetch(`${apiUrl}/api/resources`, { method: "POST" });
   assert.equal(response.status, 401);
@@ -333,4 +341,280 @@ test("returns 400 for malformed ObjectIds and 404 for absent valid IDs", async (
 
   const absent = await request("/api/resources/64b64c7b2f3a4b5c6d7e8f90");
   assert.equal(absent.status, 404);
+});
+
+test("updates a resource partially and preserves omitted fields", async () => {
+  const ownerId = "auth0|patch-preserve-owner";
+  const created = await createNote(ownerId, {
+    title: "Original title",
+    description: "Keep this",
+    tags: ["existing"],
+    isFavourite: true,
+    status: "organized",
+  });
+  const original = (await created.json()).resource;
+
+  const response = await request(`/api/resources/${original._id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { title: "Updated title" },
+  });
+
+  assert.equal(response.status, 200);
+  const updated = (await response.json()).resource;
+  assert.equal(updated.title, "Updated title");
+  assert.equal(updated.description, "Keep this");
+  assert.equal(updated.content, "Original content");
+  assert.deepEqual(updated.tags, ["existing"]);
+  assert.equal(updated.isFavourite, true);
+  assert.equal(updated.status, "organized");
+  assert.equal(updated.ownerId, undefined);
+  assert.equal(updated.__v, undefined);
+});
+
+test("toggles favourites and transitions between inbox and organized", async () => {
+  const ownerId = "auth0|patch-state-owner";
+  const created = await createNote(ownerId);
+  const id = (await created.json()).resource._id;
+
+  const organized = await request(`/api/resources/${id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { isFavourite: true, status: "organized" },
+  });
+  assert.equal(organized.status, 200);
+  assert.equal((await organized.json()).resource.isFavourite, true);
+
+  const inbox = await request(`/api/resources/${id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { isFavourite: false, status: "inbox" },
+  });
+  assert.equal(inbox.status, 200);
+  const updated = (await inbox.json()).resource;
+  assert.equal(updated.isFavourite, false);
+  assert.equal(updated.status, "inbox");
+});
+
+test("normalizes tags and allows clearing optional description and tags", async () => {
+  const ownerId = "auth0|patch-clear-owner";
+  const created = await createNote(ownerId, {
+    description: "Optional",
+    tags: ["Old"],
+  });
+  const id = (await created.json()).resource._id;
+
+  const normalized = await request(`/api/resources/${id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { tags: ["  Systems ", "systems", "AI"] },
+  });
+  assert.equal(normalized.status, 200);
+  assert.deepEqual((await normalized.json()).resource.tags, ["systems", "ai"]);
+
+  const cleared = await request(`/api/resources/${id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { description: null, tags: [] },
+  });
+  assert.equal(cleared.status, 200);
+  const updated = (await cleared.json()).resource;
+  assert.equal(updated.description, undefined);
+  assert.deepEqual(updated.tags, []);
+});
+
+test("updates link URLs and derives a fresh normalized comparison key", async () => {
+  const ownerId = "auth0|patch-url-owner";
+  const created = await createBookmark(ownerId, "https://example.com/old?utm_source=old");
+  const id = (await created.json()).resource._id;
+  const newUrl = "https://Example.com/New?topic=systems&utm_campaign=update";
+
+  const response = await request(`/api/resources/${id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { url: newUrl },
+  });
+  assert.equal(response.status, 200);
+  const updated = (await response.json()).resource;
+  assert.equal(updated.url, newUrl);
+  assert.equal(updated.normalizedUrl, undefined);
+
+  const stored = await Resource.findById(id);
+  assert.equal(stored.normalizedUrl, "https://example.com/New?topic=systems");
+});
+
+test("recalculates the YouTube video ID and canonical URL on update", async () => {
+  const ownerId = "auth0|patch-youtube-owner";
+  const created = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: {
+      type: "youtube",
+      title: "Video",
+      url: "https://youtu.be/QwErTy123_9",
+    },
+  });
+  const id = (await created.json()).resource._id;
+
+  const response = await request(`/api/resources/${id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { url: "https://youtube.com/shorts/AbCdEf_1234?t=20" },
+  });
+  assert.equal(response.status, 200);
+  const updated = (await response.json()).resource;
+  assert.equal(updated.youtubeVideoId, "AbCdEf_1234");
+  assert.equal(
+    (await Resource.findById(id)).normalizedUrl,
+    "https://www.youtube.com/watch?v=AbCdEf_1234",
+  );
+});
+
+test("rejects duplicate URL updates and leaves the resource unchanged", async () => {
+  const ownerId = "auth0|patch-duplicate-owner";
+  await createBookmark(ownerId, "https://example.com/taken-by-edit");
+  const created = await createBookmark(ownerId, "https://example.com/original-before-edit");
+  const original = (await created.json()).resource;
+
+  const response = await request(`/api/resources/${original._id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { url: "https://example.com/taken-by-edit" },
+  });
+
+  assert.equal(response.status, 409);
+  const stored = await Resource.findById(original._id);
+  assert.equal(stored.url, "https://example.com/original-before-edit");
+  assert.equal(stored.normalizedUrl, "https://example.com/original-before-edit");
+});
+
+test("failed validation leaves the saved resource unchanged", async () => {
+  const ownerId = "auth0|patch-validation-owner";
+  const created = await createNote(ownerId, { title: "Stable title" });
+  const original = (await created.json()).resource;
+
+  const response = await request(`/api/resources/${original._id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { content: "   ", title: "Changed title" },
+  });
+  assert.equal(response.status, 400);
+
+  const stored = await Resource.findById(original._id);
+  assert.equal(stored.title, "Stable title");
+  assert.equal(stored.content, "Original content");
+});
+
+test("rejects an invalid replacement URL without changing the saved URL", async () => {
+  const ownerId = "auth0|patch-invalid-url-owner";
+  const created = await createBookmark(ownerId, "https://example.com/valid-before-edit");
+  const id = (await created.json()).resource._id;
+
+  const response = await request(`/api/resources/${id}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { url: "javascript:alert(1)" },
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await Resource.findById(id)).url, "https://example.com/valid-before-edit");
+});
+
+for (const [label, body] of [
+  ["empty patch", {}],
+  ["immutable type", { type: "bookmark" }],
+  ["owner ID", { ownerId: "auth0|other" }],
+  ["normalized URL", { normalizedUrl: "https://forged.example/" }],
+  ["unknown field", { unsupported: true }],
+  ["invalid field type", { isFavourite: "true" }],
+  ["inappropriate null", { title: null }],
+  ["invalid note URL", { url: "https://example.com/" }],
+  ["invalid note content", { content: "" }],
+]) {
+  test(`rejects ${label} during resource update`, async () => {
+    const ownerId = `auth0|patch-reject-${label.replaceAll(" ", "-")}`;
+    const created = await createNote(ownerId);
+    const id = (await created.json()).resource._id;
+    const response = await request(`/api/resources/${id}`, {
+      method: "PATCH",
+      userId: ownerId,
+      body,
+    });
+    assert.equal(response.status, 400);
+    assert.equal((await Resource.findById(id)).content, "Original content");
+  });
+}
+
+test("requires authentication for PATCH and DELETE", async () => {
+  const created = await createNote("auth0|patch-auth-owner");
+  const id = (await created.json()).resource._id;
+
+  const patch = await fetch(`${apiUrl}/api/resources/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "No token" }),
+  });
+  assert.equal(patch.status, 401);
+
+  const deletion = await fetch(`${apiUrl}/api/resources/${id}`, { method: "DELETE" });
+  assert.equal(deletion.status, 401);
+});
+
+test("another user cannot update or delete a resource by its known ID", async () => {
+  const ownerId = "auth0|patch-private-owner";
+  const created = await createNote(ownerId, { title: "Private original" });
+  const original = (await created.json()).resource;
+
+  const patch = await request(`/api/resources/${original._id}`, {
+    method: "PATCH",
+    userId: "auth0|patch-private-attacker",
+    body: { title: "Unauthorized edit" },
+  });
+  assert.equal(patch.status, 404);
+
+  const deletion = await request(`/api/resources/${original._id}`, {
+    method: "DELETE",
+    userId: "auth0|patch-private-attacker",
+  });
+  assert.equal(deletion.status, 404);
+
+  const unchanged = await request(`/api/resources/${original._id}`, { userId: ownerId });
+  assert.equal(unchanged.status, 200);
+  assert.equal((await unchanged.json()).resource.title, "Private original");
+});
+
+test("returns 400 for malformed update and delete IDs and 404 for missing IDs", async () => {
+  const malformedPatch = await request("/api/resources/not-an-object-id", {
+    method: "PATCH",
+    body: { title: "No resource" },
+  });
+  assert.equal(malformedPatch.status, 400);
+  const malformedDelete = await request("/api/resources/not-an-object-id", { method: "DELETE" });
+  assert.equal(malformedDelete.status, 400);
+
+  const absentPatch = await request("/api/resources/64b64c7b2f3a4b5c6d7e8f90", {
+    method: "PATCH",
+    body: { title: "No resource" },
+  });
+  assert.equal(absentPatch.status, 404);
+  const absentDelete = await request("/api/resources/64b64c7b2f3a4b5c6d7e8f90", {
+    method: "DELETE",
+  });
+  assert.equal(absentDelete.status, 404);
+});
+
+test("deletes with an empty 204 response, returns 404 on repeat, and allows URL recreation", async () => {
+  const ownerId = "auth0|delete-recreate-owner";
+  const url = "https://example.com/deleted-then-recreated";
+  const created = await createBookmark(ownerId, url);
+  const id = (await created.json()).resource._id;
+
+  const deletion = await request(`/api/resources/${id}`, { method: "DELETE", userId: ownerId });
+  assert.equal(deletion.status, 204);
+  assert.equal(await deletion.text(), "");
+
+  const repeated = await request(`/api/resources/${id}`, { method: "DELETE", userId: ownerId });
+  assert.equal(repeated.status, 404);
+
+  const recreated = await createBookmark(ownerId, url);
+  assert.equal(recreated.status, 201);
 });

@@ -12,6 +12,15 @@ const allowedFields = new Set([
   "isFavourite",
   "status",
 ]);
+const allowedUpdateFields = new Set([
+  "title",
+  "description",
+  "content",
+  "url",
+  "tags",
+  "isFavourite",
+  "status",
+]);
 
 export class ResourceServiceError extends Error {
   constructor(code, options) {
@@ -70,6 +79,44 @@ export function validateResourceInput(input) {
   }
 }
 
+function validateResourceUpdate(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new ResourceValidationError("Request body must be a JSON object");
+  }
+
+  const fields = Object.keys(input);
+  if (fields.length === 0) {
+    throw new ResourceValidationError("Request body must include at least one editable field");
+  }
+
+  for (const [field, value] of Object.entries(input)) {
+    if (!allowedUpdateFields.has(field)) {
+      throw new ResourceValidationError("Request contains an unsupported field");
+    }
+
+    if (field === "title" || field === "content" || field === "url" || field === "status") {
+      if (typeof value !== "string") {
+        throw new ResourceValidationError(`${field} must be a string`);
+      }
+    } else if (field === "description") {
+      if (value !== null && typeof value !== "string") {
+        throw new ResourceValidationError("description must be a string or null");
+      }
+    } else if (field === "tags") {
+      if (!Array.isArray(value) || value.some((tag) => typeof tag !== "string")) {
+        throw new ResourceValidationError("tags must be an array of strings");
+      }
+    } else if (field === "isFavourite" && typeof value !== "boolean") {
+      throw new ResourceValidationError("isFavourite must be a boolean");
+    }
+  }
+}
+
+function isDuplicateResourceError(error) {
+  const keyPattern = error.keyPattern || {};
+  return error.code === 11000 && keyPattern.ownerId === 1 && keyPattern.normalizedUrl === 1;
+}
+
 export async function createResource(ownerId, input) {
   validateResourceInput(input);
 
@@ -94,8 +141,7 @@ export async function createResource(ownerId, input) {
   try {
     return await Resource.create(resourceData);
   } catch (error) {
-    const keyPattern = error.keyPattern || {};
-    if (error.code === 11000 && keyPattern.ownerId === 1 && keyPattern.normalizedUrl === 1) {
+    if (isDuplicateResourceError(error)) {
       throw new ResourceServiceError("duplicate-resource", { cause: error });
     }
 
@@ -118,4 +164,75 @@ export async function getResource(ownerId, resourceId) {
   }
 
   return resource;
+}
+
+export async function updateResource(ownerId, resourceId, input) {
+  if (typeof resourceId !== "string" || !/^[a-f\d]{24}$/i.test(resourceId)) {
+    throw new ResourceServiceError("invalid-id");
+  }
+
+  validateResourceUpdate(input);
+
+  const resource = await Resource.findOne({ _id: resourceId, ownerId });
+  if (!resource) {
+    throw new ResourceServiceError("not-found");
+  }
+
+  let urlFields;
+  if (Object.hasOwn(input, "url")) {
+    if (resource.type === "note") {
+      throw new ResourceValidationError("Notes cannot include a URL");
+    }
+
+    try {
+      urlFields = processResourceUrl(resource.type, input.url);
+    } catch (error) {
+      if (error instanceof ResourceUrlError) {
+        throw new ResourceValidationError(error.message);
+      }
+
+      throw error;
+    }
+  }
+
+  for (const [field, value] of Object.entries(input)) {
+    if (field === "url") {
+      continue;
+    }
+
+    resource.set(field, field === "description" && value === null ? undefined : value);
+  }
+
+  if (urlFields) {
+    for (const [field, value] of Object.entries(urlFields)) {
+      resource.set(field, value);
+    }
+  }
+
+  resource.$where = { ownerId };
+
+  try {
+    return await resource.save();
+  } catch (error) {
+    if (error.name === "DocumentNotFoundError") {
+      throw new ResourceServiceError("not-found", { cause: error });
+    }
+
+    if (isDuplicateResourceError(error)) {
+      throw new ResourceServiceError("duplicate-resource", { cause: error });
+    }
+
+    throw error;
+  }
+}
+
+export async function deleteResource(ownerId, resourceId) {
+  if (typeof resourceId !== "string" || !/^[a-f\d]{24}$/i.test(resourceId)) {
+    throw new ResourceServiceError("invalid-id");
+  }
+
+  const result = await Resource.deleteOne({ _id: resourceId, ownerId });
+  if (result.deletedCount === 0) {
+    throw new ResourceServiceError("not-found");
+  }
 }
