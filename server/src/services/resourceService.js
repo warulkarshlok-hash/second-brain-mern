@@ -1,5 +1,5 @@
 import Resource from "../models/Resource.js";
-import { processResourceUrl, ResourceUrlError } from "../utils/resourceUrl.js";
+import { inferResourceType, processResourceUrl, ResourceUrlError } from "../utils/resourceUrl.js";
 
 const resourceTypes = ["note", "bookmark", "article", "youtube"];
 const allowedFields = new Set([
@@ -66,17 +66,32 @@ export function validateResourceInput(input) {
     }
   }
 
-  if (typeof input.type !== "string" || !resourceTypes.includes(input.type)) {
+  let type = input.type;
+  if (type === undefined && !Object.hasOwn(input, "type") && Object.hasOwn(input, "url")) {
+    try {
+      type = inferResourceType(input.url);
+    } catch (error) {
+      if (error instanceof ResourceUrlError) {
+        throw new ResourceValidationError(error.message);
+      }
+
+      throw error;
+    }
+  }
+
+  if (typeof type !== "string" || !resourceTypes.includes(type)) {
     throw new ResourceValidationError("type must be note, bookmark, article or youtube");
   }
 
-  if (input.type === "note" && Object.hasOwn(input, "url")) {
+  if (type === "note" && Object.hasOwn(input, "url")) {
     throw new ResourceValidationError("Notes cannot include a URL");
   }
 
-  if (input.type !== "note" && !Object.hasOwn(input, "url")) {
+  if (type !== "note" && !Object.hasOwn(input, "url")) {
     throw new ResourceValidationError("A URL is required for this resource type");
   }
+
+  return type;
 }
 
 function validateResourceUpdate(input) {
@@ -118,13 +133,13 @@ function isDuplicateResourceError(error) {
 }
 
 export async function createResource(ownerId, input) {
-  validateResourceInput(input);
+  const type = validateResourceInput(input);
 
-  const resourceData = { ...input, ownerId };
+  const resourceData = { ...input, type, ownerId };
 
-  if (input.type !== "note") {
+  if (type !== "note") {
     try {
-      Object.assign(resourceData, processResourceUrl(input.type, input.url));
+      Object.assign(resourceData, processResourceUrl(type, input.url));
     } catch (error) {
       if (error instanceof ResourceUrlError) {
         throw new ResourceValidationError(error.message);
@@ -189,6 +204,40 @@ export async function listResources(ownerId, options) {
   ]);
 
   return { resources, total };
+}
+
+export async function getDashboardStats(ownerId) {
+  const [results, recentResources] = await Promise.all([
+    Resource.aggregate([
+      { $match: { ownerId } },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          notes: { $sum: { $cond: [{ $eq: ["$type", "note"] }, 1, 0] } },
+          bookmarks: { $sum: { $cond: [{ $eq: ["$type", "bookmark"] }, 1, 0] } },
+          articles: { $sum: { $cond: [{ $eq: ["$type", "article"] }, 1, 0] } },
+          youtube: { $sum: { $cond: [{ $eq: ["$type", "youtube"] }, 1, 0] } },
+          inbox: { $sum: { $cond: [{ $eq: ["$status", "inbox"] }, 1, 0] } },
+          favourites: { $sum: { $cond: [{ $eq: ["$isFavourite", true] }, 1, 0] } },
+        },
+      },
+      { $project: { _id: 0 } },
+    ]),
+    Resource.find({ ownerId }).sort({ createdAt: -1, _id: -1 }).limit(5),
+  ]);
+
+  const stats = results[0] || {
+    total: 0,
+    notes: 0,
+    bookmarks: 0,
+    articles: 0,
+    youtube: 0,
+    inbox: 0,
+    favourites: 0,
+  };
+
+  return { stats, recentResources };
 }
 
 export async function getResource(ownerId, resourceId) {

@@ -79,6 +79,26 @@ function getYouTubeVideoId(url) {
   return videoId;
 }
 
+export function inferResourceType(input) {
+  const { parsedUrl } = parseHttpUrl(input);
+  const hostname = parsedUrl.hostname.toLowerCase();
+
+  if (!youtubeHostnames.has(hostname)) {
+    return "bookmark";
+  }
+
+  const isShortLink = hostname === "youtu.be" && parsedUrl.pathname !== "/";
+  const isVideoRoute =
+    parsedUrl.pathname === "/watch" || /^\/(?:shorts|embed)(?:\/|$)/.test(parsedUrl.pathname);
+
+  if (!isShortLink && !isVideoRoute) {
+    return "bookmark";
+  }
+
+  getYouTubeVideoId(parsedUrl);
+  return "youtube";
+}
+
 export function normalizeResourceUrl(input) {
   const { parsedUrl } = parseHttpUrl(input);
   return removeTrackingParameters(new URL(parsedUrl)).toString();

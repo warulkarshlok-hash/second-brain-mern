@@ -838,3 +838,284 @@ test("deletes with an empty 204 response, returns 404 on repeat, and allows URL 
   const recreated = await createBookmark(ownerId, url);
   assert.equal(recreated.status, 201);
 });
+
+test("creates URL-only bookmarks for ordinary sites and public profiles", async () => {
+  const ownerId = "auth0|quick-capture-bookmark";
+  for (const url of [
+    "https://example.com/quick-capture",
+    "https://github.com/example/profile",
+    "https://www.linkedin.com/in/example/",
+  ]) {
+    const response = await request("/api/resources", {
+      method: "POST",
+      userId: ownerId,
+      body: { url },
+    });
+    assert.equal(response.status, 201);
+    const resource = (await response.json()).resource;
+    assert.equal(resource.type, "bookmark");
+    assert.equal(resource.url, url);
+    assert.equal(resource.title, new URL(url).hostname);
+    assert.equal(resource.status, "inbox");
+    assert.equal(resource.isFavourite, false);
+    assert.deepEqual(resource.tags, []);
+  }
+});
+
+test("automatically recognizes supported YouTube videos and preserves canonical duplicate handling", async () => {
+  const ownerId = "auth0|quick-capture-youtube";
+  const firstUrl = "https://m.youtube.com/watch?v=QwErTy123_9&t=60";
+  const first = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: { url: firstUrl },
+  });
+  assert.equal(first.status, 201);
+  const resource = (await first.json()).resource;
+  assert.equal(resource.type, "youtube");
+  assert.equal(resource.youtubeVideoId, "QwErTy123_9");
+  assert.equal(resource.url, firstUrl);
+  assert.equal(resource.title, "m.youtube.com");
+  assert.equal(resource.status, "inbox");
+  assert.equal(resource.isFavourite, false);
+  assert.deepEqual(resource.tags, []);
+
+  const duplicate = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: { url: "https://youtu.be/QwErTy123_9?si=shared" },
+  });
+  assert.equal(duplicate.status, 409);
+
+  const anotherOwner = await request("/api/resources", {
+    method: "POST",
+    userId: "auth0|quick-capture-youtube-other",
+    body: { url: "https://youtube.com/shorts/QwErTy123_9" },
+  });
+  assert.equal(anotherOwner.status, 201);
+});
+
+test("manual and automatic YouTube creation share the same video comparison key", async () => {
+  const ownerId = "auth0|quick-capture-manual-youtube";
+  const manual = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: {
+      type: "youtube",
+      title: "Manually selected video",
+      url: "https://www.youtube.com/watch?v=AbCdEf_1234&t=30",
+    },
+  });
+  assert.equal(manual.status, 201);
+
+  const automatic = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: { url: "https://youtu.be/AbCdEf_1234?utm_source=share" },
+  });
+  assert.equal(automatic.status, 409);
+});
+
+test("treats YouTube channel links and unrelated youtube-named domains as bookmarks", async () => {
+  const ownerId = "auth0|quick-capture-channels";
+  for (const url of [
+    "https://www.youtube.com/@example",
+    "https://youtube-learning.example/resources",
+  ]) {
+    const response = await request("/api/resources", {
+      method: "POST",
+      userId: ownerId,
+      body: { url },
+    });
+    assert.equal(response.status, 201);
+    assert.equal((await response.json()).resource.type, "bookmark");
+  }
+});
+
+test("rejects malformed URL-only captures, attempted invalid YouTube videos and empty requests", async () => {
+  for (const body of [
+    { url: "not a URL" },
+    { url: "https://youtube.com/watch" },
+    { url: "https://youtube.com/watch?v=short" },
+    { url: "https://youtu.be/invalid!" },
+    {},
+  ]) {
+    const response = await request("/api/resources", { method: "POST", body });
+    assert.equal(response.status, 400);
+  }
+});
+
+test("preserves explicit resource type choices and rejects invalid explicit types", async () => {
+  const ownerId = "auth0|quick-capture-explicit";
+  const bookmarkUrl = "https://youtube.com/watch?v=QwErTy123_9";
+  const bookmark = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: { type: "bookmark", url: bookmarkUrl },
+  });
+  assert.equal(bookmark.status, 201);
+  assert.equal((await bookmark.json()).resource.type, "bookmark");
+
+  const article = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: { type: "article", url: "https://example.com/explicit-article" },
+  });
+  assert.equal(article.status, 201);
+  assert.equal((await article.json()).resource.type, "article");
+
+  const invalidType = await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: { type: "video", url: "https://example.com/invalid-type" },
+  });
+  assert.equal(invalidType.status, 400);
+});
+
+test("URL-only creation rejects client-supplied protected fields", async () => {
+  const response = await request("/api/resources", {
+    method: "POST",
+    body: {
+      url: "https://example.com/protected-capture",
+      ownerId: "auth0|forged",
+      normalizedUrl: "https://forged.example/",
+      youtubeVideoId: "forged-video",
+      __v: 10,
+    },
+  });
+  assert.equal(response.status, 400);
+});
+
+test("dashboard requires authentication and returns zero counts for a new user", async () => {
+  const unauthenticated = await fetch(`${apiUrl}/api/dashboard/stats`);
+  assert.equal(unauthenticated.status, 401);
+
+  const response = await request("/api/dashboard/stats", {
+    userId: "auth0|dashboard-empty",
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    success: true,
+    stats: {
+      total: 0,
+      notes: 0,
+      bookmarks: 0,
+      articles: 0,
+      youtube: 0,
+      inbox: 0,
+      favourites: 0,
+    },
+    recentResources: [],
+  });
+});
+
+test("dashboard counts each type, inbox and favourites for only the authenticated owner", async () => {
+  const ownerId = "auth0|dashboard-counts";
+  await createNote(ownerId, { title: "Dashboard note" });
+  await createBookmark(ownerId, "https://example.com/dashboard-bookmark");
+  await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: {
+      type: "article",
+      title: "Dashboard article",
+      url: "https://example.com/dashboard-article",
+      status: "organized",
+      isFavourite: true,
+    },
+  });
+  await request("/api/resources", {
+    method: "POST",
+    userId: ownerId,
+    body: {
+      type: "youtube",
+      title: "Dashboard video",
+      url: "https://youtu.be/QwErTy123_9",
+      isFavourite: true,
+    },
+  });
+  await createNote("auth0|dashboard-counts-other", { title: "Other owner's note" });
+
+  const response = await request("/api/dashboard/stats", { userId: ownerId });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.stats, {
+    total: 4,
+    notes: 1,
+    bookmarks: 1,
+    articles: 1,
+    youtube: 1,
+    inbox: 3,
+    favourites: 2,
+  });
+  assert.equal(body.recentResources.length, 4);
+  assert.ok(body.recentResources.every((resource) => resource.ownerId === undefined));
+  assert.ok(body.recentResources.every((resource) => resource.normalizedUrl === undefined));
+  assert.ok(body.recentResources.every((resource) => resource.__v === undefined));
+});
+
+test("dashboard limits recent resources to five and sorts equal timestamps by descending ID", async () => {
+  const ownerId = "auth0|dashboard-recent";
+  const created = [];
+  for (let index = 0; index < 7; index += 1) {
+    const response = await createNote(ownerId, { title: `Recent ${index}` });
+    created.push((await response.json()).resource);
+  }
+  const ids = created.map(({ _id }) => _id);
+  await Resource.updateMany(
+    { _id: { $in: ids } },
+    { $set: { createdAt: new Date("2026-01-01T00:00:00.000Z") } },
+    { timestamps: false },
+  );
+
+  const response = await request("/api/dashboard/stats", { userId: ownerId });
+  const body = await response.json();
+  assert.equal(body.stats.total, 7);
+  assert.equal(body.recentResources.length, 5);
+  assert.deepEqual(
+    body.recentResources.map(({ _id }) => _id),
+    [...ids].sort().reverse().slice(0, 5),
+  );
+});
+
+test("dashboard counts reflect resource edits and deletions", async () => {
+  const ownerId = "auth0|dashboard-changes";
+  const note = await createNote(ownerId, { title: "Change counts" });
+  const noteId = (await note.json()).resource._id;
+  const bookmark = await createBookmark(ownerId, "https://example.com/dashboard-delete");
+  const bookmarkId = (await bookmark.json()).resource._id;
+
+  const edited = await request(`/api/resources/${noteId}`, {
+    method: "PATCH",
+    userId: ownerId,
+    body: { isFavourite: true, status: "organized" },
+  });
+  assert.equal(edited.status, 200);
+
+  const beforeDelete = await request("/api/dashboard/stats", { userId: ownerId });
+  assert.deepEqual((await beforeDelete.json()).stats, {
+    total: 2,
+    notes: 1,
+    bookmarks: 1,
+    articles: 0,
+    youtube: 0,
+    inbox: 1,
+    favourites: 1,
+  });
+
+  const deletion = await request(`/api/resources/${bookmarkId}`, {
+    method: "DELETE",
+    userId: ownerId,
+  });
+  assert.equal(deletion.status, 204);
+  const afterDelete = await request("/api/dashboard/stats", { userId: ownerId });
+  assert.deepEqual((await afterDelete.json()).stats, {
+    total: 1,
+    notes: 1,
+    bookmarks: 0,
+    articles: 0,
+    youtube: 0,
+    inbox: 0,
+    favourites: 1,
+  });
+});

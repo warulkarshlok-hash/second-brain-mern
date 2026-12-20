@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeResourceUrl, processResourceUrl } from "../src/utils/resourceUrl.js";
+import {
+  inferResourceType,
+  normalizeResourceUrl,
+  processResourceUrl,
+} from "../src/utils/resourceUrl.js";
 
 test("valid HTTP and HTTPS URLs are trimmed and retained for opening", () => {
   const http = processResourceUrl("bookmark", "  http://Example.com:80/  ");
@@ -107,6 +111,34 @@ test("a YouTube channel link remains valid as a bookmark", () => {
   assert.equal(result.url, "https://www.youtube.com/@example");
   assert.equal(result.youtubeVideoId, undefined);
 });
+
+test("infers YouTube videos from supported formats and bookmarks for profiles and other sites", () => {
+  for (const url of youtubeFormats) {
+    assert.equal(inferResourceType(url), "youtube");
+  }
+
+  for (const url of [
+    "https://github.com/example",
+    "https://www.linkedin.com/in/example/",
+    "https://www.youtube.com/@channel",
+    "https://youtube-learning.example/resources",
+    "https://youtu.be/",
+  ]) {
+    assert.equal(inferResourceType(url), "bookmark");
+  }
+});
+
+for (const url of [
+  "https://youtube.com/watch",
+  "https://youtube.com/watch?v=short",
+  "https://youtube.com/shorts/invalid!",
+  "https://youtube.com/embed/too-long-video-id",
+  "https://youtu.be/invalid!",
+]) {
+  test(`rejects malformed attempted YouTube video URL during inference: ${url}`, () => {
+    assert.throws(() => inferResourceType(url), TypeError);
+  });
+}
 
 test("normalization is deterministic and idempotent", () => {
   const input = "https://EXAMPLE.com:443/Path/?utm_campaign=x&q=term#section";

@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { requireUserAuth } from "./middleware/auth.js";
+import dashboardRoutes from "./routes/dashboardRoutes.js";
 import resourceRoutes from "./routes/resourceRoutes.js";
 
 const app = express();
@@ -36,6 +37,7 @@ app.get("/api/auth/me", requireUserAuth, (req, res) => {
 });
 
 app.use("/api/resources", resourceRoutes);
+app.use("/api/dashboard", dashboardRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {

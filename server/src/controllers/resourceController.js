@@ -7,6 +7,7 @@ import {
   ResourceValidationError,
   updateResource,
 } from "../services/resourceService.js";
+import { serializeResource } from "../utils/serializeResource.js";
 
 const defaultLimit = 20;
 const maximumLimit = 50;
@@ -35,14 +36,6 @@ function sendResourceError(error, res, next) {
   }
 
   return next(error);
-}
-
-function serializeResource(resource) {
-  const value = resource.toObject();
-  delete value.ownerId;
-  delete value.normalizedUrl;
-  delete value.__v;
-  return value;
 }
 
 function parseListQuery(query) {
