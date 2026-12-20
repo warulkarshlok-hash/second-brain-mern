@@ -1,4 +1,9 @@
-import { Brain } from "lucide-react";
+import { CircleExclamationPoint, RefreshCw } from "lucide-react";
+import DashboardLoadingState from "../components/DashboardLoadingState.jsx";
+import DashboardStats from "../components/DashboardStats.jsx";
+import QuickCapture from "../components/QuickCapture.jsx";
+import RecentResources from "../components/RecentResources.jsx";
+import useDashboardData from "../hooks/useDashboardData.js";
 
 function getFirstName(user) {
   const firstName = user?.given_name || user?.name?.trim().split(/\s+/)[0] || user?.nickname;
@@ -16,8 +21,9 @@ function getGreeting() {
   return "Good evening";
 }
 
-function Dashboard({ user }) {
+function Dashboard({ user, userId }) {
   const firstName = getFirstName(user);
+  const { data, error, refresh, refreshing, status } = useDashboardData(userId);
 
   return (
     <section aria-labelledby="dashboard-heading">
@@ -32,17 +38,65 @@ function Dashboard({ user }) {
         A thoughtful home for the notes, links and ideas you want to find again.
       </p>
 
-      <div className="mt-10 rounded-2xl border border-border bg-surface px-6 py-12 sm:px-10 sm:py-16">
-        <div className="mx-auto max-w-lg text-center">
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <Brain size={25} aria-hidden="true" />
-          </span>
-          <h3 className="mt-5 text-lg font-semibold text-heading">Your workspace is ready</h3>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            Your personal library brings everything you want to remember together. This dashboard is
-            ready to grow with your collection.
-          </p>
-        </div>
+      <div className="mt-8 space-y-6">
+        <QuickCapture onSaved={refresh} />
+
+        {status === "loading" && <DashboardLoadingState />}
+
+        {status === "error" && (
+          <div
+            className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-border bg-surface p-5 sm:flex-row sm:items-center"
+            role="alert"
+          >
+            <div className="flex items-start gap-3">
+              <CircleExclamationPoint
+                className="mt-0.5 shrink-0 text-danger"
+                size={19}
+                aria-hidden="true"
+              />
+              <div>
+                <h2 className="text-sm font-semibold text-heading">Dashboard unavailable</h2>
+                <p className="mt-1 text-sm text-muted">{error}</p>
+              </div>
+            </div>
+            <button
+              className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium text-heading hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              onClick={() => refresh().catch(() => {})}
+              type="button"
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              Try again
+            </button>
+          </div>
+        )}
+
+        {data && (
+          <>
+            {refreshing && (
+              <p className="text-sm text-muted" role="status">
+                Updating dashboard…
+              </p>
+            )}
+            {error && (
+              <div
+                className="flex flex-col items-start justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 sm:flex-row sm:items-center"
+                role="alert"
+              >
+                <p className="text-sm text-muted">{error}</p>
+                <button
+                  className="min-h-9 shrink-0 rounded-lg px-2 text-sm font-medium text-primary hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  disabled={refreshing}
+                  onClick={() => refresh().catch(() => {})}
+                  type="button"
+                >
+                  Retry refresh
+                </button>
+              </div>
+            )}
+            <DashboardStats stats={data.stats} />
+            <RecentResources resources={data.recentResources} total={data.stats.total} />
+          </>
+        )}
       </div>
     </section>
   );

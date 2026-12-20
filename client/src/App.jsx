@@ -187,7 +187,7 @@ function BackendIdentityVerification({ user, onRetry, onLogout }) {
   return (
     <Routes>
       <Route element={<AppLayout user={user} userId={verification.userId} onLogout={onLogout} />}>
-        <Route element={<Dashboard user={user} />} index />
+        <Route element={<Dashboard user={user} userId={verification.userId} />} index />
         <Route element={<LibraryPage path="/resources" />} path="resources" />
         <Route element={<LibraryPage path="/inbox" />} path="inbox" />
         <Route element={<LibraryPage path="/favourites" />} path="favourites" />
