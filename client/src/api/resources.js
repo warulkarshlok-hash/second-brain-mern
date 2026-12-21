@@ -1,0 +1,107 @@
+import { requestApi } from "./request.js";
+
+const resourceTypes = ["note", "bookmark", "article", "youtube"];
+
+export function getResourceViewKey(userId, { type, view, page }) {
+  return JSON.stringify([userId, type || "", view, page]);
+}
+
+function isNonnegativeInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+export function isValidResource(resource) {
+  if (
+    resource === null ||
+    typeof resource !== "object" ||
+    typeof resource._id !== "string" ||
+    typeof resource.title !== "string" ||
+    !resource.title.trim() ||
+    !resourceTypes.includes(resource.type) ||
+    typeof resource.createdAt !== "string" ||
+    Number.isNaN(new Date(resource.createdAt).getTime())
+  ) {
+    return false;
+  }
+
+  if (resource.type === "note") {
+    return resource.url === undefined && typeof resource.content === "string";
+  }
+
+  if (typeof resource.url !== "string") {
+    return false;
+  }
+
+  try {
+    const url = new URL(resource.url);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isValidLibraryResource(resource) {
+  return (
+    isValidResource(resource) &&
+    typeof resource._id === "string" &&
+    resource._id.length > 0 &&
+    typeof resource.isFavourite === "boolean" &&
+    ["inbox", "organized"].includes(resource.status) &&
+    Array.isArray(resource.tags) &&
+    resource.tags.length <= 10 &&
+    resource.tags.every((tag) => typeof tag === "string" && tag.length > 0 && tag.length <= 32) &&
+    (resource.description === undefined || typeof resource.description === "string") &&
+    (resource.content === undefined || typeof resource.content === "string") &&
+    (resource.type !== "note" ||
+      (typeof resource.content === "string" && resource.content.trim().length > 0))
+  );
+}
+
+export async function fetchResources(accessToken, { type, view = "all", page = 1, signal }) {
+  const query = new URLSearchParams({ view, page: String(page), limit: "12" });
+  if (type) {
+    query.set("type", type);
+  }
+
+  const result = await requestApi(`/resources?${query}`, accessToken, { signal });
+  if (
+    result?.success !== true ||
+    !Array.isArray(result.items) ||
+    !result.items.every(isValidLibraryResource) ||
+    result.page !== page ||
+    result.limit !== 12 ||
+    !isNonnegativeInteger(result.total)
+  ) {
+    throw new Error("api-invalid-response");
+  }
+
+  return { items: result.items, page: result.page, limit: result.limit, total: result.total };
+}
+
+export async function createResource(accessToken, resource, { signal } = {}) {
+  const result = await requestApi("/resources", accessToken, {
+    body: resource,
+    signal,
+  });
+
+  if (result?.success !== true || !isValidLibraryResource(result.resource)) {
+    throw new Error("api-invalid-response");
+  }
+
+  return result.resource;
+}
+
+export function getResourceErrorMessage(error) {
+  const messages = {
+    "api-not-configured": "The API address is not configured for this application.",
+    "api-auth-rejected": "Your session could not be verified. Sign in again and retry.",
+    "api-unavailable": "The API is unavailable right now. Check your connection and retry.",
+    "api-invalid-response": "The API returned an unexpected response. Please retry.",
+    "resource-duplicate": "This resource is already saved in your library.",
+    "resource-invalid": "Some details are invalid. Review the fields and try again.",
+  };
+
+  return messages[error?.message] || "Something went wrong. Please try again.";
+}

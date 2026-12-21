@@ -91,7 +91,7 @@ function QuickCapture({ onSaved }) {
         </div>
       </div>
 
-      <form className="mt-5 flex flex-col gap-3 sm:flex-row" onSubmit={handleSubmit}>
+      <form className="mt-5 flex min-w-0 flex-col gap-3 sm:flex-row" onSubmit={handleSubmit}>
         <label className="sr-only" htmlFor="quick-capture-url">
           Resource URL
         </label>
@@ -114,7 +114,7 @@ function QuickCapture({ onSaved }) {
         </div>
         <button
           aria-busy={isSaving}
-          className={`inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-70 sm:min-w-28 ${
+          className={`inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-70 sm:w-auto sm:min-w-28 ${
             isSaving ? "disabled:cursor-wait" : "disabled:cursor-not-allowed"
           }`}
           disabled={isSaving || !url.trim()}

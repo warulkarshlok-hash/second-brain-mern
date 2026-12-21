@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  Bookmark,
   FileText,
+  Globe,
   Inbox,
   LayoutDashboard,
   Library,
@@ -24,7 +24,7 @@ const workspaceLinks = [
 
 const libraryLinks = [
   { label: "Notes", to: "/notes", Icon: FileText },
-  { label: "Bookmarks", to: "/bookmarks", Icon: Bookmark },
+  { label: "Links & Profiles", to: "/bookmarks", Icon: Globe },
   { label: "Articles", to: "/articles", Icon: Newspaper },
   { label: "YouTube", to: "/youtube", Icon: Video },
 ];
@@ -63,7 +63,7 @@ function NavigationGroup({ label, links, onNavigate }) {
               to={to}
             >
               <Icon size={19} aria-hidden="true" />
-              <span>{linkLabel}</span>
+              <span className="min-w-0 truncate">{linkLabel}</span>
             </NavLink>
           </li>
         ))}
@@ -72,7 +72,16 @@ function NavigationGroup({ label, links, onNavigate }) {
   );
 }
 
-function Sidebar({ user, userId, isMobileOpen, onClose, onLogout, closeButtonRef, sidebarRef }) {
+function Sidebar({
+  user,
+  userId,
+  isMobileOpen,
+  onClose,
+  onLogout,
+  onAddResource,
+  closeButtonRef,
+  sidebarRef,
+}) {
   const name = user?.name || user?.nickname || user?.email || userId;
   const [pictureFailed, setPictureFailed] = useState(false);
 
@@ -87,16 +96,29 @@ function Sidebar({ user, userId, isMobileOpen, onClose, onLogout, closeButtonRef
       ref={sidebarRef}
       role={isMobileOpen ? "dialog" : undefined}
     >
-      <div className="flex items-center justify-between gap-2 px-1 pb-8">
-        <Brand compact />
+      <div className="px-1 pb-6">
+        <div className="flex items-center justify-between gap-2 pb-5">
+          <Brand compact />
+          <button
+            aria-label="Close navigation"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-background hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:hidden"
+            onClick={onClose}
+            ref={closeButtonRef}
+            type="button"
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
         <button
-          aria-label="Close navigation"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-background hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:hidden"
-          onClick={onClose}
-          ref={closeButtonRef}
+          aria-haspopup="dialog"
+          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          onClick={onAddResource}
           type="button"
         >
-          <X size={20} aria-hidden="true" />
+          <span aria-hidden="true" className="text-lg leading-none">
+            +
+          </span>
+          Add Resource
         </button>
       </div>
 

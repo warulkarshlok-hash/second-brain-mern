@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
+import AddResourceModal from "./AddResourceModal.jsx";
 import Header from "./Header.jsx";
 import Sidebar from "./Sidebar.jsx";
 
@@ -9,21 +10,56 @@ const pageTitles = {
   "/inbox": "Inbox",
   "/favourites": "Favourites",
   "/notes": "Notes",
-  "/bookmarks": "Bookmarks",
+  "/bookmarks": "Links & Profiles",
   "/articles": "Articles",
   "/youtube": "YouTube",
 };
 
 function AppLayout({ user, userId, onLogout }) {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [resourceModal, setResourceModal] = useState(null);
   const menuButtonRef = useRef(null);
   const sidebarRef = useRef(null);
   const closeButtonRef = useRef(null);
   const wasOpen = useRef(false);
+  const restoreMenuFocusRef = useRef(false);
+  const createdHandlerRef = useRef(null);
   const location = useLocation();
 
   const closeDrawer = useCallback(() => setIsMobileOpen(false), []);
   const openDrawer = useCallback(() => setIsMobileOpen(true), []);
+  const openResourceModal = useCallback(
+    (initialType) => {
+      restoreMenuFocusRef.current = isMobileOpen;
+      setResourceModal({ initialType: initialType || null });
+      if (isMobileOpen) {
+        setIsMobileOpen(false);
+      }
+    },
+    [isMobileOpen],
+  );
+  const registerResourceCreatedHandler = useCallback((handler) => {
+    createdHandlerRef.current = handler;
+    return () => {
+      if (createdHandlerRef.current === handler) {
+        createdHandlerRef.current = null;
+      }
+    };
+  }, []);
+  const closeResourceModal = useCallback(() => {
+    setResourceModal(null);
+    if (restoreMenuFocusRef.current) {
+      menuButtonRef.current?.focus();
+    }
+    restoreMenuFocusRef.current = false;
+  }, []);
+  const handleResourceCreated = useCallback(async (resource) => {
+    await createdHandlerRef.current?.(resource);
+  }, []);
+  const outletContext = useMemo(
+    () => ({ openResourceModal, registerResourceCreatedHandler }),
+    [openResourceModal, registerResourceCreatedHandler],
+  );
 
   useEffect(() => {
     if (!isMobileOpen) {
@@ -84,6 +120,12 @@ function AppLayout({ user, userId, onLogout }) {
 
   const routePath = location.pathname.replace(/\/+$/, "") || "/";
   const title = pageTitles[routePath] || "Page not found";
+  const sidebarResourceTypes = {
+    "/notes": "note",
+    "/bookmarks": "bookmark",
+    "/articles": "article",
+    "/youtube": "youtube",
+  };
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -98,25 +140,33 @@ function AppLayout({ user, userId, onLogout }) {
       <Sidebar
         closeButtonRef={closeButtonRef}
         isMobileOpen={isMobileOpen}
+        onAddResource={() => openResourceModal(sidebarResourceTypes[routePath])}
         onClose={closeDrawer}
         onLogout={onLogout}
         sidebarRef={sidebarRef}
         user={user}
         userId={userId}
       />
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+      <div className="flex min-h-screen w-full min-w-0 flex-1 flex-col">
         <Header
           isMenuOpen={isMobileOpen}
           menuButtonRef={menuButtonRef}
           onMenuOpen={openDrawer}
           title={title}
         />
-        <main className="flex-1 px-4 py-8 sm:px-8 sm:py-10">
-          <div className="mx-auto w-full max-w-6xl">
-            <Outlet />
+        <main className="w-full min-w-0 flex-1 px-4 py-8 sm:px-8 sm:py-10">
+          <div className="mx-auto w-full min-w-0 max-w-6xl">
+            <Outlet context={outletContext} key={location.pathname} />
           </div>
         </main>
       </div>
+      {resourceModal && !isMobileOpen && (
+        <AddResourceModal
+          initialType={resourceModal.initialType}
+          onClose={closeResourceModal}
+          onCreated={handleResourceCreated}
+        />
+      )}
     </div>
   );
 }

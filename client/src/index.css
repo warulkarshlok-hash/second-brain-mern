@@ -12,6 +12,10 @@
   --color-border: var(--app-border);
   --color-success: var(--app-success);
   --color-danger: var(--app-danger);
+  --color-resource-note: var(--app-resource-note);
+  --color-resource-bookmark: var(--app-resource-bookmark);
+  --color-resource-article: var(--app-resource-article);
+  --color-resource-youtube: var(--app-resource-youtube);
 }
 
 :root {
@@ -27,6 +31,10 @@
   --app-border: #e5e7eb;
   --app-success: #15803d;
   --app-danger: #b91c1c;
+  --app-resource-note: #a16207;
+  --app-resource-bookmark: #1d4ed8;
+  --app-resource-article: #047857;
+  --app-resource-youtube: #b91c1c;
 }
 
 :root[data-theme="dark"] {
@@ -42,6 +50,10 @@
   --app-border: #2a2d36;
   --app-success: #4ade80;
   --app-danger: #f87171;
+  --app-resource-note: #fbbf24;
+  --app-resource-bookmark: #93c5fd;
+  --app-resource-article: #6ee7b7;
+  --app-resource-youtube: #fca5a5;
 }
 
 @layer base {
@@ -56,7 +68,6 @@
     background-color: var(--color-background);
     color: var(--color-heading);
     font-family: system-ui, sans-serif;
-    overflow-x: clip;
   }
 
   button:not(:disabled) {

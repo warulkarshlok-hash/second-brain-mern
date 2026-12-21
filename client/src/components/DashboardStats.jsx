@@ -1,4 +1,4 @@
-import { Bookmark, FileText, Inbox, Layers, Newspaper, Star, Video } from "lucide-react";
+import { FileText, Globe, Inbox, Layers, Newspaper, Star, Video } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
 const summaryCards = [
@@ -10,7 +10,7 @@ const summaryCards = [
 
 const resourceTypes = [
   { key: "notes", label: "Notes", Icon: FileText },
-  { key: "bookmarks", label: "Bookmarks", Icon: Bookmark },
+  { key: "bookmarks", label: "Links & Profiles", Icon: Globe },
   { key: "articles", label: "Articles", Icon: Newspaper },
   { key: "youtube", label: "YouTube", Icon: Video },
 ];
@@ -18,18 +18,18 @@ const resourceTypes = [
 function DashboardStats({ stats }) {
   return (
     <section aria-label="Resource statistics" className="space-y-5">
-      <div className="grid grid-cols-1 gap-3 min-[440px]:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 min-[375px]:grid-cols-2 xl:grid-cols-4">
         {summaryCards.map(({ key, label, to, Icon }) => (
           <NavLink
-            className="group flex min-w-0 items-center gap-4 rounded-2xl border border-border bg-surface p-4 transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:p-5"
+            className="group flex min-w-0 items-center gap-3 rounded-2xl border border-border bg-surface p-3.5 transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:gap-4 sm:p-5"
             key={key}
             to={to}
           >
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <Icon size={20} aria-hidden="true" />
             </span>
-            <span className="min-w-0">
-              <span className="block truncate text-xs font-medium text-muted">{label}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block wrap-break-word text-xs font-medium text-muted">{label}</span>
               <span className="mt-1 block text-2xl font-semibold tabular-nums text-heading">
                 {stats[key]}
               </span>
@@ -40,7 +40,7 @@ function DashboardStats({ stats }) {
 
       <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
         <h2 className="text-sm font-semibold text-heading">Your library</h2>
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mt-4 grid grid-cols-1 gap-3 min-[375px]:grid-cols-2 sm:grid-cols-4">
           {resourceTypes.map(({ key, label, Icon }) => (
             <div
               className="flex min-w-0 items-center gap-2 rounded-xl bg-background px-3 py-2.5"

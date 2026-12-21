@@ -75,8 +75,8 @@ function LandingPage({ onLogin, onSignup, error }) {
             <span className="text-primary">Find it when you need it.</span>
           </h1>
           <p className="mt-6 max-w-xl text-base leading-7 text-muted sm:text-lg">
-            Keep your notes, bookmarks, articles and videos together. Add the context that matters,
-            then find the right resource in your own words.
+            Keep your notes, links, articles and videos together. Add the context that matters, then
+            find the right resource in your own words.
           </p>
           {error && (
             <p className="mt-5 text-sm text-danger" role="alert">
@@ -188,13 +188,28 @@ function BackendIdentityVerification({ user, onRetry, onLogout }) {
     <Routes>
       <Route element={<AppLayout user={user} userId={verification.userId} onLogout={onLogout} />}>
         <Route element={<Dashboard user={user} userId={verification.userId} />} index />
-        <Route element={<LibraryPage path="/resources" />} path="resources" />
-        <Route element={<LibraryPage path="/inbox" />} path="inbox" />
-        <Route element={<LibraryPage path="/favourites" />} path="favourites" />
-        <Route element={<LibraryPage path="/notes" />} path="notes" />
-        <Route element={<LibraryPage path="/bookmarks" />} path="bookmarks" />
-        <Route element={<LibraryPage path="/articles" />} path="articles" />
-        <Route element={<LibraryPage path="/youtube" />} path="youtube" />
+        <Route
+          element={<LibraryPage path="/resources" userId={verification.userId} />}
+          path="resources"
+        />
+        <Route element={<LibraryPage path="/inbox" userId={verification.userId} />} path="inbox" />
+        <Route
+          element={<LibraryPage path="/favourites" userId={verification.userId} />}
+          path="favourites"
+        />
+        <Route element={<LibraryPage path="/notes" userId={verification.userId} />} path="notes" />
+        <Route
+          element={<LibraryPage path="/bookmarks" userId={verification.userId} />}
+          path="bookmarks"
+        />
+        <Route
+          element={<LibraryPage path="/articles" userId={verification.userId} />}
+          path="articles"
+        />
+        <Route
+          element={<LibraryPage path="/youtube" userId={verification.userId} />}
+          path="youtube"
+        />
         <Route
           element={
             <section aria-labelledby="not-found-heading">

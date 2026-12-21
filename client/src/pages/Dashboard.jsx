@@ -1,4 +1,6 @@
+import { useCallback, useEffect, useState } from "react";
 import { CircleExclamationPoint, RefreshCw } from "lucide-react";
+import { useOutletContext } from "react-router-dom";
 import DashboardLoadingState from "../components/DashboardLoadingState.jsx";
 import DashboardStats from "../components/DashboardStats.jsx";
 import QuickCapture from "../components/QuickCapture.jsx";
@@ -24,22 +26,75 @@ function getGreeting() {
 function Dashboard({ user, userId }) {
   const firstName = getFirstName(user);
   const { data, error, refresh, refreshing, status } = useDashboardData(userId);
+  const { registerResourceCreatedHandler } = useOutletContext();
+  const [creationFeedback, setCreationFeedback] = useState(null);
+  const handleResourceCreated = useCallback(async () => {
+    setCreationFeedback({ type: "success", message: "Resource saved. Updating dashboard…" });
+    try {
+      await refresh();
+      setCreationFeedback({ type: "success", message: "Resource saved and dashboard updated." });
+    } catch {
+      setCreationFeedback({
+        type: "warning",
+        message: "Resource saved, but dashboard data could not refresh. Try refreshing again.",
+      });
+    }
+  }, [refresh]);
+
+  useEffect(
+    () => registerResourceCreatedHandler(handleResourceCreated),
+    [handleResourceCreated, registerResourceCreatedHandler],
+  );
+
+  async function retryCreationRefresh() {
+    try {
+      await refresh();
+      setCreationFeedback({ type: "success", message: "Dashboard updated." });
+    } catch {
+      setCreationFeedback({
+        type: "warning",
+        message: "Resource saved, but dashboard data could not refresh. Try again.",
+      });
+    }
+  }
 
   return (
-    <section aria-labelledby="dashboard-heading">
+    <section aria-labelledby="dashboard-heading" className="w-full min-w-0">
       <p className="text-sm font-medium text-primary">Your personal workspace</p>
       <h2
-        className="mt-2 break-words text-3xl font-bold tracking-tight text-heading sm:text-4xl"
+        className="mt-2 max-w-full wrap-break-word text-3xl font-bold tracking-tight text-heading sm:text-4xl"
         id="dashboard-heading"
       >
         {firstName ? `${getGreeting()}, ${firstName}` : "Welcome to your Second Brain"}
       </h2>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-muted sm:text-base">
+      <p className="mt-3 w-full max-w-2xl wrap-break-word text-sm leading-6 text-muted sm:text-base">
         A thoughtful home for the notes, links and ideas you want to find again.
       </p>
 
       <div className="mt-8 space-y-6">
         <QuickCapture onSaved={refresh} />
+
+        {creationFeedback && (
+          <div
+            className={`rounded-xl border px-4 py-3 text-sm ${
+              creationFeedback.type === "warning"
+                ? "border-danger/30 bg-danger/5 text-danger"
+                : "border-success/30 bg-success/5 text-success"
+            }`}
+            role={creationFeedback.type === "warning" ? "alert" : "status"}
+          >
+            {creationFeedback.message}
+            {creationFeedback.type === "warning" && (
+              <button
+                className="ml-2 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                onClick={retryCreationRefresh}
+                type="button"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
 
         {status === "loading" && <DashboardLoadingState />}
 

@@ -14,7 +14,9 @@ function Header({ title, onMenuOpen, menuButtonRef, isMenuOpen }) {
       >
         <Menu size={21} aria-hidden="true" />
       </button>
-      <h1 className="min-w-0 truncate text-lg font-semibold text-heading sm:text-xl">{title}</h1>
+      <h1 className="min-w-0 flex-1 truncate text-lg font-semibold text-heading sm:text-xl">
+        {title}
+      </h1>
     </header>
   );
 }
