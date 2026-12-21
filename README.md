@@ -2,7 +2,7 @@
 
 **Capture today. Discover when you want.**
 
-Second Brain is a personal library for notes, links, articles and YouTube videos. I built it while preparing for engineering exams and interviews, when I could often remember why I saved a tutorial but forget its title. Now I can find it by searching my own notes.
+Second Brain is a full-stack personal knowledge management application that brings notes, bookmarks, articles and YouTube videos into a single, searchable workspace. Users can instantly capture resources, organize them with tags and favourites, and retrieve information through keyword search and combined filters. Each user has a private, authenticated library accessible across desktop and mobile devices.
 
 ## 🚀 Live Application
 
@@ -119,6 +119,17 @@ second-brain-mern/
 
 See the [architecture guide and API contract](docs/ARCHITECTURE.md) and the [project plan and acceptance checks](docs/PROJECT_PLAN.md).
 
+## 🧹 Code Quality and Maintainability
+
+| Practice | Implementation |
+|---|---|
+| ESLint | Identifies potential bugs, incorrect React Hooks usage and coding convention violations. |
+| Prettier | Maintains consistent formatting across the codebase. |
+| Modular Architecture | Separates routes, controllers, services, middleware and database models. |
+| Reusable Components | Shares resource forms, cards and library views across multiple workflows. |
+| Automated Testing | 163 passing backend tests covering authentication, validation, database operations and resource management. |
+| Version Control | 30 incremental commits documenting development, debugging, testing and deployment. |
+
 ## Installation and Setup
 
 Use Node.js 24, npm, a MongoDB database and an Auth0 tenant. To run only the backend tests, skip to [Testing](#testing).
@@ -225,6 +236,15 @@ I used Code0 in VS Code for five parts of the project. The most useful review ca
 | Search         | Connected search, tags, sorting and URL state           | Tested combined filters, typing pauses and browser navigation  |
 
 I also used ChatGPT for review and debugging and GitHub Copilot directly for later refinements. The [development log](docs/CODE0_USAGE.md) records suggestions, corrections and outcomes.
+
+## 🛡️ Security Architecture
+- Authentication: Auth0 Universal Login handles user authentication and session management.
+- Token Verification: Express validates JWT signatures, issuer, audience and expiration using Auth0's public signing keys.
+- User Data Isolation: Database operations are scoped to the authenticated user's verified identity.
+- Input Validation: Server-side validation enforces resource-specific constraints and rejects unsupported inputs.
+- Secret Management: Sensitive configuration remains in server-side environment variables.
+- Session Persistence: Refresh token rotation supports session renewal across page refreshes.
+- Error Handling: Consistent API responses prevent internal implementation details from being exposed.
 
 ## Known Limitations
 
