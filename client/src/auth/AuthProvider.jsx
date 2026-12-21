@@ -41,6 +41,8 @@ function AuthProvider({ children }) {
     <Auth0Provider
       domain={settings.VITE_AUTH0_DOMAIN}
       clientId={settings.VITE_AUTH0_CLIENT_ID}
+      cacheLocation="localstorage"
+      useRefreshTokens={true}
       authorizationParams={{
         audience: settings.VITE_AUTH0_AUDIENCE,
         redirect_uri: window.location.origin,
