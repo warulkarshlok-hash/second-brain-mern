@@ -58,7 +58,7 @@
 
 @layer base {
   html {
-    min-width: 320px;
+    min-width: 0;
     background-color: var(--color-background);
   }
 
