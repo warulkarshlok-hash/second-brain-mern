@@ -3,8 +3,8 @@ import { requestApi } from "./request.js";
 const resourceTypes = ["note", "bookmark", "article", "youtube"];
 export const RESOURCE_PAGE_SIZE = 12;
 
-export function getResourceViewKey(userId, { type, view, page }) {
-  return JSON.stringify([userId, type || "", view, page]);
+export function getResourceViewKey(userId, { type, view, page, q, tag, sort }) {
+  return JSON.stringify([userId, type || "", view, page, q || "", tag || "", sort || "newest"]);
 }
 
 function isNonnegativeInteger(value) {
@@ -60,12 +60,39 @@ function isValidLibraryResource(resource) {
   );
 }
 
-export async function fetchResources(accessToken, { type, view = "all", page = 1, signal }) {
+export async function fetchResources(
+  accessToken,
+  { type, view = "all", page = 1, q, tag, sort = "newest", signal },
+) {
+  const search = typeof q === "string" ? q.trim() : "";
+  const normalizedTag = typeof tag === "string" ? tag.trim().toLowerCase() : "";
+  if (
+    (type !== undefined && !resourceTypes.includes(type)) ||
+    !["all", "inbox", "favourites"].includes(view) ||
+    !["newest", "oldest"].includes(sort) ||
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    !Number.isSafeInteger((page - 1) * RESOURCE_PAGE_SIZE) ||
+    search.length > 100 ||
+    normalizedTag.length > 32
+  ) {
+    throw new Error("resource-invalid");
+  }
+
   const query = new URLSearchParams({
     view,
     page: String(page),
     limit: String(RESOURCE_PAGE_SIZE),
   });
+  if (search) {
+    query.set("q", search);
+  }
+  if (normalizedTag) {
+    query.set("tag", normalizedTag);
+  }
+  if (sort !== "newest") {
+    query.set("sort", sort);
+  }
   if (type) {
     query.set("type", type);
   }

@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { getResourceViewKey, RESOURCE_PAGE_SIZE } from "../api/resources.js";
 import ResourceCard from "../components/ResourceCard.jsx";
+import ResourceFilters from "../components/ResourceFilters.jsx";
 import ResourceListLoadingState from "../components/ResourceListLoadingState.jsx";
 import useResources from "../hooks/useResources.js";
+import {
+  clearResourceFilters,
+  parseResourceQuery,
+  resourceMatchesQuery,
+  updateResourceQuery,
+} from "../utils/resourceQuery.js";
 
 const libraryViews = {
   "/resources": {
@@ -55,22 +62,15 @@ const resourceNames = {
   youtube: { singular: "YouTube video", plural: "YouTube videos", article: "a" },
 };
 
-function getPage(searchParams) {
-  const value = searchParams.get("page");
-  if (!value || !/^[1-9]\d*$/.test(value)) {
-    return 1;
-  }
-
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && Number.isSafeInteger((parsed - 1) * RESOURCE_PAGE_SIZE)
-    ? parsed
-    : 1;
-}
-
 function LibraryPage({ path, userId }) {
   const viewDetails = libraryViews[path] || libraryViews["/resources"];
   const [searchParams, setSearchParams] = useSearchParams();
-  const page = getPage(searchParams);
+  const parsedQuery = useMemo(
+    () => parseResourceQuery(searchParams, viewDetails.type),
+    [searchParams, viewDetails.type],
+  );
+  const query = parsedQuery;
+  const page = query.page;
   const {
     applyMutation,
     data,
@@ -81,9 +81,12 @@ function LibraryPage({ path, userId }) {
     revision,
     refresh,
   } = useResources(userId, {
-    type: viewDetails.type,
+    type: query.type || undefined,
     view: viewDetails.view,
     page,
+    q: query.q,
+    tag: query.tag,
+    sort: query.sort,
   });
   const {
     cardActions,
@@ -97,13 +100,25 @@ function LibraryPage({ path, userId }) {
   const viewKeyForPage = useCallback(
     (targetPage) =>
       getResourceViewKey(userId, {
-        type: viewDetails.type,
+        type: query.type || undefined,
         view: viewDetails.view,
         page: targetPage,
+        q: query.q,
+        tag: query.tag,
+        sort: query.sort,
       }),
-    [userId, viewDetails.type, viewDetails.view],
+    [query.q, query.sort, query.tag, query.type, userId, viewDetails.view],
   );
 
+  const setFilters = useCallback(
+    (updates) => {
+      setSearchParams(updateResourceQuery(searchParams, updates, { resetPage: true }));
+    },
+    [searchParams, setSearchParams],
+  );
+  const clearFilters = useCallback(() => {
+    setSearchParams(clearResourceFilters(searchParams));
+  }, [searchParams, setSearchParams]);
   const setPage = useCallback(
     (nextPage) => {
       const nextParams = new URLSearchParams(searchParams);
@@ -119,40 +134,46 @@ function LibraryPage({ path, userId }) {
 
   const handleCreated = useCallback(
     async (resource) => {
-      const matchesView =
-        (!viewDetails.type || resource.type === viewDetails.type) &&
-        (viewDetails.view !== "inbox" || resource.status === "inbox") &&
-        (viewDetails.view !== "favourites" || resource.isFavourite);
+      const matchesView = resourceMatchesQuery(resource, {
+        type: query.type || undefined,
+        view: viewDetails.view,
+        q: query.q,
+        tag: query.tag,
+      });
 
       if (!matchesView) {
         setCreationFeedback({
           type: "info",
           routeKey: viewKeyForPage(page),
-          message: "Resource created. It is not part of this view; find it in All Resources.",
+          message: "Resource created. It does not match the current search or filters.",
         });
         return;
       }
 
+      const targetPage =
+        query.sort === "oldest"
+          ? Math.max(1, Math.ceil(((data?.total || 0) + 1) / RESOURCE_PAGE_SIZE))
+          : 1;
       setCreationFeedback({
         type: "refreshing",
         message: "Resource created. Refreshing this view…",
-        page: 1,
-        routeKey: viewKeyForPage(1),
+        page: targetPage,
+        routeKey: viewKeyForPage(targetPage),
         baselineRevision: revision,
       });
 
-      if (page !== 1) {
-        setPage(1);
+      if (page !== targetPage) {
+        setPage(targetPage);
         return;
       }
 
       try {
-        await refresh(1);
+        await refresh(targetPage);
       } catch {
         // The hook exposes the refresh failure in the page state and the notice below.
       }
     },
-    [page, refresh, revision, setPage, viewDetails, viewKeyForPage],
+    [data?.total, page, query, refresh, revision, setPage, viewDetails.view, viewKeyForPage],
   );
   useEffect(
     () => registerResourceCreatedHandler(handleCreated),
@@ -163,10 +184,16 @@ function LibraryPage({ path, userId }) {
       applyMutation({ kind, resource, previous });
       const membershipRemoved =
         kind === "deleted" ||
-        (viewDetails.view === "inbox" &&
-          previous.status === "inbox" &&
-          resource.status !== "inbox") ||
-        (viewDetails.view === "favourites" && previous.isFavourite && !resource.isFavourite);
+        (resourceMatchesQuery(previous, {
+          ...query,
+          type: query.type || undefined,
+          view: viewDetails.view,
+        }) &&
+          !resourceMatchesQuery(resource, {
+            ...query,
+            type: query.type || undefined,
+            view: viewDetails.view,
+          }));
       if (membershipRemoved) {
         document.getElementById("library-heading")?.focus();
       }
@@ -176,7 +203,7 @@ function LibraryPage({ path, userId }) {
       }
       await refresh(page);
     },
-    [applyMutation, data, page, refresh, setPage, viewDetails.view],
+    [applyMutation, data, page, query, refresh, setPage, viewDetails.view],
   );
   useEffect(
     () => registerResourceMutationHandler(handleResourceMutation),
@@ -214,6 +241,25 @@ function LibraryPage({ path, userId }) {
   const isInitialError = status === "error" && !data && !isCreationRefreshWarning;
   const isEmpty = status === "ready" && data?.total === 0;
   const outOfRange = status === "ready" && data?.total > 0 && page > pageCount;
+  const hasNarrowingFilters = Boolean(query.q || query.tag || (query.type && !viewDetails.type));
+  const emptyHeading = hasNarrowingFilters
+    ? "No resources match these filters"
+    : viewDetails.type
+      ? `No ${resourceNames[viewDetails.type].plural} yet`
+      : viewDetails.view === "inbox"
+        ? "Your inbox is clear"
+        : viewDetails.view === "favourites"
+          ? "No favourites yet"
+          : "Your library is ready";
+  const emptyDescription = hasNarrowingFilters
+    ? "Try changing or clearing the search and filters to find what you are looking for."
+    : viewDetails.type
+      ? `Add ${resourceNames[viewDetails.type].article} ${resourceNames[viewDetails.type].singular} to start building this collection.`
+      : viewDetails.view === "inbox"
+        ? "Newly captured resources will appear here until you organize them."
+        : viewDetails.view === "favourites"
+          ? "Mark a resource as a favourite when you want to find it quickly."
+          : "Save a note or link to start building your personal knowledge library.";
 
   return (
     <section aria-labelledby="library-heading" className="w-full min-w-0">
@@ -292,6 +338,13 @@ function LibraryPage({ path, userId }) {
         )}
       </div>
 
+      <ResourceFilters
+        allowType={["/resources", "/inbox", "/favourites"].includes(path)}
+        onChange={setFilters}
+        onClear={clearFilters}
+        query={query}
+      />
+
       {error && data && !isCreationRefreshWarning && (
         <div className="mt-4 flex flex-col gap-3 rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger sm:flex-row sm:items-center sm:justify-between">
           <p role="alert">{error}</p>
@@ -332,32 +385,26 @@ function LibraryPage({ path, userId }) {
 
       {isEmpty && (
         <div className="mt-4 rounded-2xl border border-dashed border-border bg-surface px-5 py-10 text-center sm:px-8">
-          <h2 className="text-lg font-semibold text-heading">
-            {viewDetails.type
-              ? `No ${resourceNames[viewDetails.type].plural} yet`
-              : viewDetails.view === "inbox"
-                ? "Your inbox is clear"
-                : viewDetails.view === "favourites"
-                  ? "No favourites yet"
-                  : "Your library is ready"}
-          </h2>
-          <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-muted">
-            {viewDetails.type
-              ? `Add ${resourceNames[viewDetails.type].article} ${resourceNames[viewDetails.type].singular} to start building this collection.`
-              : viewDetails.view === "inbox"
-                ? "Newly captured resources will appear here until you organize them."
-                : viewDetails.view === "favourites"
-                  ? "Mark a resource as a favourite when you want to find it quickly."
-                  : "Save a note or link to start building your personal knowledge library."}
-          </p>
-          <button
-            className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            onClick={() => openResourceModal(viewDetails.type)}
-            type="button"
-          >
-            <Plus size={16} aria-hidden="true" />
-            Add your first resource
-          </button>
+          <h2 className="text-lg font-semibold text-heading">{emptyHeading}</h2>
+          <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-muted">{emptyDescription}</p>
+          {hasNarrowingFilters ? (
+            <button
+              className="mt-5 min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              onClick={clearFilters}
+              type="button"
+            >
+              Clear filters
+            </button>
+          ) : (
+            <button
+              className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              onClick={() => openResourceModal(viewDetails.type)}
+              type="button"
+            >
+              <Plus size={16} aria-hidden="true" />
+              Add your first resource
+            </button>
+          )}
         </div>
       )}
 

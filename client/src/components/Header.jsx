@@ -1,8 +1,9 @@
 import { Menu } from "lucide-react";
+import WorkspaceSearch from "./WorkspaceSearch.jsx";
 
 function Header({ title, onMenuOpen, menuButtonRef, isMenuOpen }) {
   return (
-    <header className="flex min-h-16 items-center gap-4 border-b border-border bg-surface px-4 sm:px-8">
+    <header className="flex min-h-16 min-w-0 flex-wrap items-center gap-3 border-b border-border bg-surface px-4 pb-3 pt-3 sm:flex-nowrap sm:gap-4 sm:px-8 sm:py-0">
       <button
         aria-controls="primary-sidebar"
         aria-expanded={isMenuOpen}
@@ -14,9 +15,12 @@ function Header({ title, onMenuOpen, menuButtonRef, isMenuOpen }) {
       >
         <Menu size={21} aria-hidden="true" />
       </button>
-      <h1 className="min-w-0 flex-1 truncate text-lg font-semibold text-heading sm:text-xl">
+      <h1 className="min-w-0 flex-1 truncate text-base font-semibold text-heading sm:max-w-[30%] sm:flex-none sm:text-lg lg:text-xl">
         {title}
       </h1>
+      <div className="basis-full min-w-0 sm:flex-1 sm:basis-0">
+        <WorkspaceSearch />
+      </div>
     </header>
   );
 }

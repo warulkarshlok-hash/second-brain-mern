@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth0 } from "@auth0/auth0-react";
 import { fetchResources, getResourceErrorMessage, getResourceViewKey } from "../api/resources.js";
+import { resourceMatchesQuery } from "../utils/resourceQuery.js";
 
-function useResources(userId, { type, view, page }) {
+function useResources(userId, { type, view, page, q = "", tag = "", sort = "newest" }) {
   const { getAccessTokenSilently } = useAuth0();
   const requestRef = useRef({ id: 0, controller: null });
   const [state, setState] = useState({
@@ -14,8 +15,9 @@ function useResources(userId, { type, view, page }) {
     revision: 0,
   });
   const keyForPage = useCallback(
-    (requestedPage) => getResourceViewKey(userId, { type, view, page: requestedPage }),
-    [type, userId, view],
+    (requestedPage) =>
+      getResourceViewKey(userId, { type, view, page: requestedPage, q, tag, sort }),
+    [q, sort, tag, type, userId, view],
   );
   const currentKey = keyForPage(page);
 
@@ -36,6 +38,9 @@ function useResources(userId, { type, view, page }) {
           type,
           view,
           page: requestedPage,
+          q,
+          tag,
+          sort,
           signal: controller.signal,
         });
 
@@ -56,7 +61,7 @@ function useResources(userId, { type, view, page }) {
         }
       }
     },
-    [getAccessTokenSilently, keyForPage, type, view],
+    [getAccessTokenSilently, keyForPage, q, sort, tag, type, view],
   );
 
   useEffect(() => {
@@ -154,11 +159,8 @@ function useResources(userId, { type, view, page }) {
           return current;
         }
 
-        const matchesView = (item) =>
-          (!type || item.type === type) &&
-          (view !== "inbox" || item.status === "inbox") &&
-          (view !== "favourites" || item.isFavourite);
-        const shouldRemove = kind === "deleted" || !matchesView(resource);
+        const shouldRemove =
+          kind === "deleted" || !resourceMatchesQuery(resource, { type, view, q, tag });
         const items = [...current.data.items];
         if (shouldRemove) {
           items.splice(index, 1);
@@ -176,7 +178,7 @@ function useResources(userId, { type, view, page }) {
         };
       });
     },
-    [currentKey, type, view],
+    [currentKey, q, tag, type, view],
   );
 
   const currentState =

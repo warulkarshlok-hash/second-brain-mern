@@ -512,12 +512,19 @@ function ResourceCard({ resource, variant = "full", actions }) {
             {tags.length > 0 && (
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 {shownTags.map((tag) => (
-                  <span
-                    className="max-w-full wrap-break-word rounded-full border border-border px-2 py-1 text-[11px] text-muted"
+                  <button
+                    aria-label={`Filter resources by tag ${tag}`}
+                    className="max-w-full wrap-break-word rounded-full border border-border px-2 py-1 text-[11px] text-muted hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     key={tag}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      actions?.filterByTag?.(tag);
+                    }}
+                    type="button"
                   >
                     {tag}
-                  </span>
+                  </button>
                 ))}
                 {hiddenTagCount > 0 && (
                   <details className="relative">
@@ -529,11 +536,19 @@ function ResourceCard({ resource, variant = "full", actions }) {
                       className="mt-2 flex max-w-full flex-wrap gap-1.5 rounded-xl border border-border bg-surface p-2"
                     >
                       {tags.slice(shownTags.length).map((tag) => (
-                        <li
-                          className="max-w-full wrap-break-word rounded-full bg-background px-2 py-1 text-[11px] text-muted"
-                          key={tag}
-                        >
-                          {tag}
+                        <li key={tag}>
+                          <button
+                            aria-label={`Filter resources by tag ${tag}`}
+                            className="max-w-full wrap-break-word rounded-full bg-background px-2 py-1 text-[11px] text-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              actions?.filterByTag?.(tag);
+                            }}
+                            type="button"
+                          >
+                            {tag}
+                          </button>
                         </li>
                       ))}
                     </ul>

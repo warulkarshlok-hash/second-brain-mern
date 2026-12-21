@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth0 } from "@auth0/auth0-react";
 import { X } from "lucide-react";
 import { createResource, getResourceErrorMessage, updateResource } from "../api/resources.js";
@@ -26,6 +26,7 @@ function AddResourceModal({
   const requestRef = useRef(null);
   const editLockHeldRef = useRef(false);
   const editFeedbackSequenceRef = useRef(null);
+  const initialResourceRef = useRef(initialResource);
   const isDirtyRef = useRef(false);
   const wasConfirmingDiscardRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -40,13 +41,17 @@ function AddResourceModal({
     onUpdatedRef.current = onUpdated;
   }, [onClose, onCreated, onEditEnd, onEditStart, onUpdated]);
 
-  function releaseEditLock() {
+  useEffect(() => {
+    initialResourceRef.current = initialResource;
+  }, [initialResource]);
+
+  const releaseEditLock = useCallback(() => {
     if (!editLockHeldRef.current) {
       return;
     }
     editLockHeldRef.current = false;
-    onEditEndRef.current?.(initialResource);
-  }
+    onEditEndRef.current?.(initialResourceRef.current);
+  }, []);
 
   useEffect(() => {
     if (wasConfirmingDiscardRef.current && !confirmDiscard) {
@@ -79,7 +84,7 @@ function AddResourceModal({
         dialog.close();
       }
     };
-  }, []);
+  }, [releaseEditLock]);
 
   function dismissModal() {
     if (savingRef.current) {

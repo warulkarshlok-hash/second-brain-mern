@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth0 } from "@auth0/auth0-react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   deleteResource as deleteResourceRequest,
   getResourceErrorMessage,
@@ -10,6 +10,7 @@ import AddResourceModal from "./AddResourceModal.jsx";
 import DeleteResourceDialog from "./DeleteResourceDialog.jsx";
 import Header from "./Header.jsx";
 import Sidebar from "./Sidebar.jsx";
+import { updateResourceQuery } from "../utils/resourceQuery.js";
 
 const pageTitles = {
   "/": "Dashboard",
@@ -26,6 +27,7 @@ const emptyPendingResources = new Set();
 function AppLayout({ user, userId, onLogout }) {
   const { getAccessTokenSilently } = useAuth0();
   const location = useLocation();
+  const navigate = useNavigate();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [resourceModal, setResourceModal] = useState(null);
   const [deletingResourceState, setDeletingResource] = useState(null);
@@ -350,14 +352,7 @@ function AppLayout({ user, userId, onLogout }) {
         setPending(resource._id, false);
       }
     }
-  }, [
-    deletingResource,
-    dispatchMutation,
-    getAccessTokenSilently,
-    reportMutationFeedback,
-    setPending,
-    userId,
-  ]);
+  }, [deletingResource, dispatchMutation, getAccessTokenSilently, setPending, userId]);
   const handleResourceUpdated = useCallback(
     async (updated, previous, feedbackSequence) => {
       const sequence = Number.isSafeInteger(feedbackSequence)
@@ -376,6 +371,18 @@ function AppLayout({ user, userId, onLogout }) {
   const closeMenu = useCallback(() => {
     setMenuState(null);
   }, []);
+  const filterByTag = useCallback(
+    (tag) => {
+      const current = new URLSearchParams(location.search);
+      const next = updateResourceQuery(current, { tag }, { resetPage: true });
+      const pathname = location.pathname === "/" ? "/resources" : location.pathname;
+      navigate(
+        { pathname, search: next.toString() ? `?${next.toString()}` : "" },
+        { replace: false },
+      );
+    },
+    [location.pathname, location.search, navigate],
+  );
   const cardActions = useMemo(
     () => ({
       menuResourceId,
@@ -385,10 +392,12 @@ function AppLayout({ user, userId, onLogout }) {
       remove: openDeleteResource,
       toggleFavourite,
       setStatus: setResourceStatus,
+      filterByTag,
       isPending: (resourceId) => pendingResources.has(resourceId),
     }),
     [
       closeMenu,
+      filterByTag,
       menuResourceId,
       openMenu,
       openDeleteResource,
