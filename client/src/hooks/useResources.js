@@ -143,6 +143,41 @@ function useResources(userId, { type, view, page }) {
     },
     [keyForPage, page, requestPage],
   );
+  const applyMutation = useCallback(
+    ({ kind, resource, previous }) => {
+      setState((current) => {
+        if (current.key !== currentKey || !current.data) {
+          return current;
+        }
+        const index = current.data.items.findIndex((item) => item._id === previous._id);
+        if (index < 0) {
+          return current;
+        }
+
+        const matchesView = (item) =>
+          (!type || item.type === type) &&
+          (view !== "inbox" || item.status === "inbox") &&
+          (view !== "favourites" || item.isFavourite);
+        const shouldRemove = kind === "deleted" || !matchesView(resource);
+        const items = [...current.data.items];
+        if (shouldRemove) {
+          items.splice(index, 1);
+        } else {
+          items[index] = resource;
+        }
+
+        return {
+          ...current,
+          data: {
+            ...current.data,
+            items,
+            total: shouldRemove ? Math.max(0, current.data.total - 1) : current.data.total,
+          },
+        };
+      });
+    },
+    [currentKey, type, view],
+  );
 
   const currentState =
     state.key === currentKey
@@ -156,7 +191,7 @@ function useResources(userId, { type, view, page }) {
           revision: state.revision,
         };
 
-  return { ...currentState, refresh };
+  return { ...currentState, applyMutation, refresh };
 }
 
 export default useResources;

@@ -36,25 +36,46 @@ const resourceTypes = [
 const fieldClassName =
   "mt-1.5 min-h-11 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-heading outline-none placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/30 disabled:opacity-60";
 
-function createInitialForm(initialType) {
+function createInitialForm(initialType, resource) {
   return {
-    type: initialType || "note",
-    title: "",
-    url: "",
-    description: "",
-    content: "",
-    tags: [],
+    type: resource?.type || initialType || "note",
+    title: resource?.title || "",
+    url: resource?.url || "",
+    description: resource?.description || "",
+    content: resource?.content || "",
+    tags: resource?.tags || [],
     pendingTag: "",
-    isFavourite: false,
-    status: "inbox",
+    isFavourite: resource?.isFavourite || false,
+    status: resource?.status || "inbox",
   };
 }
 
-function isDirty(form, initialType) {
-  const initial = createInitialForm(initialType);
+function normalizeUrl(value) {
+  const trimmed = value.trim();
+  try {
+    return new URL(trimmed).href;
+  } catch {
+    return trimmed;
+  }
+}
+
+function isDirty(form, initialType, resource) {
+  const initial = createInitialForm(initialType, resource);
   return Object.keys(initial).some((key) => {
     if (key === "tags") {
-      return form.tags.length > 0;
+      return (
+        form.tags.length !== initial.tags.length ||
+        form.tags.some((tag, index) => tag !== initial.tags[index])
+      );
+    }
+    if (key === "pendingTag") {
+      return Boolean(form.pendingTag.trim());
+    }
+    if (key === "title" || key === "description") {
+      return form[key].trim() !== initial[key].trim();
+    }
+    if (key === "url") {
+      return normalizeUrl(form.url) !== normalizeUrl(initial.url);
     }
     return form[key] !== initial[key];
   });
@@ -77,8 +98,16 @@ function getTagsResult(tags, pendingTag) {
   return { tags: [...tags, pending], error: null };
 }
 
-function ResourceForm({ initialType, isSaving, onSubmit, onRequestClose, onDirtyChange }) {
-  const [form, setForm] = useState(() => createInitialForm(initialType));
+function ResourceForm({
+  initialType,
+  initialResource,
+  isSaving,
+  onSubmit,
+  onRequestClose,
+  onDirtyChange,
+}) {
+  const editing = Boolean(initialResource);
+  const [form, setForm] = useState(() => createInitialForm(initialType, initialResource));
   const [errors, setErrors] = useState({});
   const titleRef = useRef(null);
   const urlRef = useRef(null);
@@ -86,11 +115,13 @@ function ResourceForm({ initialType, isSaving, onSubmit, onRequestClose, onDirty
   const descriptionRef = useRef(null);
   const tagsRef = useRef(null);
   const activeType = resourceTypes.find(({ value }) => value === form.type) || resourceTypes[0];
+  const ActiveTypeIcon = activeType.Icon;
+  const formDirty = isDirty(form, initialType, initialResource);
 
   function updateField(key, value) {
     const next = { ...form, [key]: value };
     setForm(next);
-    onDirtyChange(isDirty(next, initialType));
+    onDirtyChange(isDirty(next, initialType, initialResource));
     const field = key === "pendingTag" ? "tags" : key;
     setErrors((current) => {
       if (!current[field]) {
@@ -105,14 +136,14 @@ function ResourceForm({ initialType, isSaving, onSubmit, onRequestClose, onDirty
   function updateType(value) {
     const next = { ...form, type: value };
     setForm(next);
-    onDirtyChange(isDirty(next, initialType));
+    onDirtyChange(isDirty(next, initialType, initialResource));
     setErrors({});
   }
 
   function updateTags(tags) {
     const next = { ...form, tags };
     setForm(next);
-    onDirtyChange(isDirty(next, initialType));
+    onDirtyChange(isDirty(next, initialType, initialResource));
     setErrors((current) => {
       if (!current.tags) {
         return current;
@@ -132,7 +163,7 @@ function ResourceForm({ initialType, isSaving, onSubmit, onRequestClose, onDirty
     if (result.tags !== form.tags) {
       const next = { ...form, tags: result.tags, pendingTag: "" };
       setForm(next);
-      onDirtyChange(isDirty(next, initialType));
+      onDirtyChange(isDirty(next, initialType, initialResource));
       setErrors((current) => {
         if (!current.tags) {
           return current;
@@ -152,8 +183,8 @@ function ResourceForm({ initialType, isSaving, onSubmit, onRequestClose, onDirty
     const trimmedDescription = form.description.trim();
     let parsedUrl;
 
-    if (form.type === "note" && !trimmedTitle) {
-      nextErrors.title = "Enter a title for your note.";
+    if ((form.type === "note" || editing) && !trimmedTitle) {
+      nextErrors.title = form.type === "note" ? "Enter a title for your note." : "Enter a title.";
     } else if (trimmedTitle.length > 160) {
       nextErrors.title = "Titles can contain up to 160 characters.";
     }
@@ -203,27 +234,61 @@ function ResourceForm({ initialType, isSaving, onSubmit, onRequestClose, onDirty
       return;
     }
 
-    const resource = { type: form.type };
-    if (form.type === "note") {
+    const resource = {};
+    if (editing) {
+      const initial = createInitialForm(initialType, initialResource);
+      if (trimmedTitle !== initial.title.trim()) {
+        resource.title = trimmedTitle;
+      }
+      if (form.type === "note") {
+        if (form.content !== initial.content) {
+          resource.content = form.content;
+        }
+      } else if (normalizeUrl(form.url) !== normalizeUrl(initial.url)) {
+        resource.url = form.url.trim();
+      }
+      if (trimmedDescription !== initial.description.trim()) {
+        resource.description = trimmedDescription || null;
+      }
+      if (
+        tagResult.tags.length !== initial.tags.length ||
+        tagResult.tags.some((tag, index) => tag !== initial.tags[index])
+      ) {
+        resource.tags = tagResult.tags;
+      }
+      if (form.isFavourite !== initial.isFavourite) {
+        resource.isFavourite = form.isFavourite;
+      }
+      if (form.status !== initial.status) {
+        resource.status = form.status;
+      }
+      if (Object.keys(resource).length === 0) {
+        return;
+      }
+    } else {
+      resource.type = form.type;
+    }
+
+    if (!editing && form.type === "note") {
       resource.title = trimmedTitle;
       resource.content = form.content;
-    } else {
+    } else if (!editing) {
       resource.url = form.url.trim();
       if (trimmedTitle) {
         resource.title = trimmedTitle;
       }
     }
 
-    if (trimmedDescription) {
+    if (!editing && trimmedDescription) {
       resource.description = trimmedDescription;
     }
-    if (tagResult.tags.length > 0) {
+    if (!editing && tagResult.tags.length > 0) {
       resource.tags = tagResult.tags;
     }
-    if (form.isFavourite) {
+    if (!editing && form.isFavourite) {
       resource.isFavourite = true;
     }
-    if (form.status === "organized") {
+    if (!editing && form.status === "organized") {
       resource.status = form.status;
     }
 
@@ -237,35 +302,45 @@ function ResourceForm({ initialType, isSaving, onSubmit, onRequestClose, onDirty
       <fieldset className="space-y-5" disabled={isSaving}>
         <legend className="sr-only">Resource details</legend>
         <fieldset>
-          <legend className="text-sm font-medium text-heading">Choose a resource type</legend>
-          <div className="mt-2 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
-            {resourceTypes.map(({ value, label, Icon }) => (
-              <label
-                className={`flex min-h-12 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-1.5 text-xs font-medium wrap-break-word transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:gap-2 sm:px-2 sm:text-sm ${
-                  form.type === value
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border bg-background text-heading hover:border-primary/40"
-                }`}
-                key={value}
-              >
-                <input
-                  checked={form.type === value}
-                  className="sr-only"
-                  name="resource-type"
-                  onChange={() => updateType(value)}
-                  type="radio"
-                  value={value}
-                />
-                <Icon size={16} aria-hidden="true" />
-                {label}
-              </label>
-            ))}
-          </div>
+          <legend className="text-sm font-medium text-heading">
+            {editing ? "Resource type" : "Choose a resource type"}
+          </legend>
+          {editing ? (
+            <p className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary bg-primary/10 px-3 text-sm font-medium text-primary">
+              <ActiveTypeIcon size={16} aria-hidden="true" />
+              {activeType.label}
+            </p>
+          ) : (
+            <div className="mt-2 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
+              {resourceTypes.map(({ value, label, Icon }) => (
+                <label
+                  className={`flex min-h-12 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-1.5 text-xs font-medium wrap-break-word transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary sm:gap-2 sm:px-2 sm:text-sm ${
+                    form.type === value
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-background text-heading hover:border-primary/40"
+                  }`}
+                  key={value}
+                >
+                  <input
+                    checked={form.type === value}
+                    className="sr-only"
+                    name="resource-type"
+                    onChange={() => updateType(value)}
+                    type="radio"
+                    value={value}
+                  />
+                  <Icon size={16} aria-hidden="true" />
+                  {label}
+                </label>
+              ))}
+            </div>
+          )}
         </fieldset>
 
         <div>
           <label className="text-sm font-medium text-heading" htmlFor="resource-title">
-            Title {form.type === "note" ? <span aria-hidden="true">*</span> : "(optional)"}
+            Title{" "}
+            {form.type === "note" || editing ? <span aria-hidden="true">*</span> : "(optional)"}
           </label>
           <input
             aria-describedby={errors.title ? "resource-title-error" : undefined}
@@ -278,10 +353,12 @@ function ResourceForm({ initialType, isSaving, onSubmit, onRequestClose, onDirty
             placeholder={
               form.type === "note"
                 ? "Give your note a title"
-                : "Leave blank to use the website domain"
+                : editing
+                  ? "Enter a title"
+                  : "Leave blank to use the website domain"
             }
             ref={titleRef}
-            required={form.type === "note"}
+            required={form.type === "note" || editing}
             value={form.title}
           />
           {errors.title && (
@@ -431,10 +508,16 @@ function ResourceForm({ initialType, isSaving, onSubmit, onRequestClose, onDirty
         <button
           aria-live="polite"
           className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-70"
-          disabled={isSaving}
+          disabled={isSaving || (editing && !formDirty)}
           type="submit"
         >
-          {isSaving ? activeType.savingLabel : activeType.saveLabel}
+          {isSaving
+            ? editing
+              ? "Saving changes…"
+              : activeType.savingLabel
+            : editing
+              ? "Save Changes"
+              : activeType.saveLabel}
         </button>
       </footer>
     </form>

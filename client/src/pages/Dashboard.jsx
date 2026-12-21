@@ -25,8 +25,9 @@ function getGreeting() {
 
 function Dashboard({ user, userId }) {
   const firstName = getFirstName(user);
-  const { data, error, refresh, refreshing, status } = useDashboardData(userId);
-  const { registerResourceCreatedHandler } = useOutletContext();
+  const { applyMutation, data, error, refresh, refreshing, status } = useDashboardData(userId);
+  const { cardActions, registerResourceCreatedHandler, registerResourceMutationHandler } =
+    useOutletContext();
   const [creationFeedback, setCreationFeedback] = useState(null);
   const handleResourceCreated = useCallback(async () => {
     setCreationFeedback({ type: "success", message: "Resource saved. Updating dashboard…" });
@@ -44,6 +45,17 @@ function Dashboard({ user, userId }) {
   useEffect(
     () => registerResourceCreatedHandler(handleResourceCreated),
     [handleResourceCreated, registerResourceCreatedHandler],
+  );
+  const handleResourceMutation = useCallback(
+    async (mutation) => {
+      applyMutation(mutation);
+      await refresh();
+    },
+    [applyMutation, refresh],
+  );
+  useEffect(
+    () => registerResourceMutationHandler(handleResourceMutation),
+    [handleResourceMutation, registerResourceMutationHandler],
   );
 
   async function retryCreationRefresh() {
@@ -64,6 +76,7 @@ function Dashboard({ user, userId }) {
       <h2
         className="mt-2 max-w-full wrap-break-word text-3xl font-bold tracking-tight text-heading sm:text-4xl"
         id="dashboard-heading"
+        tabIndex={-1}
       >
         {firstName ? `${getGreeting()}, ${firstName}` : "Welcome to your Second Brain"}
       </h2>
@@ -149,7 +162,11 @@ function Dashboard({ user, userId }) {
               </div>
             )}
             <DashboardStats stats={data.stats} />
-            <RecentResources resources={data.recentResources} total={data.stats.total} />
+            <RecentResources
+              actions={cardActions}
+              resources={data.recentResources}
+              total={data.stats.total}
+            />
           </>
         )}
       </div>

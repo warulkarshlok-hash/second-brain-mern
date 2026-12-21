@@ -88,6 +88,51 @@ function useDashboardData(userId) {
     );
     return true;
   }, [requestDashboard, userId]);
+  const applyMutation = useCallback(
+    ({ kind, resource, previous }) => {
+      setState((current) => {
+        if (current.ownerId !== userId || !current.data) {
+          return current;
+        }
+
+        const stats = { ...current.data.stats };
+        const resourceCountKey = {
+          note: "notes",
+          bookmark: "bookmarks",
+          article: "articles",
+          youtube: "youtube",
+        }[previous.type];
+        const wasDeleted = kind === "deleted";
+        if (wasDeleted) {
+          stats.total = Math.max(0, stats.total - 1);
+          stats[resourceCountKey] = Math.max(0, stats[resourceCountKey] - 1);
+        }
+        stats.inbox = Math.max(
+          0,
+          stats.inbox +
+            (wasDeleted ? 0 : Number(resource.status === "inbox")) -
+            Number(previous.status === "inbox"),
+        );
+        stats.favourites = Math.max(
+          0,
+          stats.favourites +
+            (wasDeleted ? 0 : Number(resource.isFavourite)) -
+            Number(previous.isFavourite),
+        );
+        const recentResources = wasDeleted
+          ? current.data.recentResources.filter((item) => item._id !== previous._id)
+          : current.data.recentResources.map((item) =>
+              item._id === previous._id ? resource : item,
+            );
+
+        return {
+          ...current,
+          data: { ...current.data, stats, recentResources },
+        };
+      });
+    },
+    [userId],
+  );
 
   useEffect(() => {
     let active = true;
@@ -128,7 +173,7 @@ function useDashboardData(userId) {
       ? state
       : { ownerId: userId, data: null, status: "loading", refreshing: false, error: null };
 
-  return { ...currentState, refresh };
+  return { ...currentState, applyMutation, refresh };
 }
 
 export default useDashboardData;

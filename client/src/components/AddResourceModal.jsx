@@ -1,18 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth0 } from "@auth0/auth0-react";
 import { X } from "lucide-react";
-import { createResource, getResourceErrorMessage } from "../api/resources.js";
+import { createResource, getResourceErrorMessage, updateResource } from "../api/resources.js";
 import ResourceForm from "./ResourceForm.jsx";
 
-function AddResourceModal({ initialType, onClose, onCreated }) {
+function AddResourceModal({
+  initialType,
+  initialResource,
+  onClose,
+  onCreated,
+  onEditEnd,
+  onEditStart,
+  onUpdated,
+}) {
   const { getAccessTokenSilently } = useAuth0();
   const dialogRef = useRef(null);
   const closeButtonRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const onCreatedRef = useRef(onCreated);
+  const onEditEndRef = useRef(onEditEnd);
+  const onEditStartRef = useRef(onEditStart);
+  const onUpdatedRef = useRef(onUpdated);
   const savingRef = useRef(false);
   const activeRef = useRef(true);
   const requestRef = useRef(null);
+  const editLockHeldRef = useRef(false);
+  const editFeedbackSequenceRef = useRef(null);
   const isDirtyRef = useRef(false);
   const wasConfirmingDiscardRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -22,7 +35,18 @@ function AddResourceModal({ initialType, onClose, onCreated }) {
   useEffect(() => {
     onCloseRef.current = onClose;
     onCreatedRef.current = onCreated;
-  }, [onClose, onCreated]);
+    onEditEndRef.current = onEditEnd;
+    onEditStartRef.current = onEditStart;
+    onUpdatedRef.current = onUpdated;
+  }, [onClose, onCreated, onEditEnd, onEditStart, onUpdated]);
+
+  function releaseEditLock() {
+    if (!editLockHeldRef.current) {
+      return;
+    }
+    editLockHeldRef.current = false;
+    onEditEndRef.current?.(initialResource);
+  }
 
   useEffect(() => {
     if (wasConfirmingDiscardRef.current && !confirmDiscard) {
@@ -38,6 +62,7 @@ function AddResourceModal({ initialType, onClose, onCreated }) {
       return () => {
         activeRef.current = false;
         requestRef.current?.abort();
+        releaseEditLock();
       };
     }
 
@@ -48,6 +73,7 @@ function AddResourceModal({ initialType, onClose, onCreated }) {
     return () => {
       activeRef.current = false;
       requestRef.current?.abort();
+      releaseEditLock();
       document.body.style.overflow = previousOverflow;
       if (dialog.open) {
         dialog.close();
@@ -81,6 +107,15 @@ function AddResourceModal({ initialType, onClose, onCreated }) {
       return;
     }
 
+    if (initialResource) {
+      const feedbackSequence = onEditStartRef.current?.(initialResource);
+      if (feedbackSequence === false) {
+        setError("Another action on this resource is still in progress. Please retry.");
+        return;
+      }
+      editLockHeldRef.current = true;
+      editFeedbackSequenceRef.current = feedbackSequence;
+    }
     savingRef.current = true;
     setIsSaving(true);
     setError("");
@@ -93,12 +128,17 @@ function AddResourceModal({ initialType, onClose, onCreated }) {
       if (controller.signal.aborted) {
         return;
       }
-      resource = await createResource(accessToken, resourceData, { signal: controller.signal });
+      resource = initialResource
+        ? await updateResource(accessToken, initialResource._id, resourceData, {
+            signal: controller.signal,
+          })
+        : await createResource(accessToken, resourceData, { signal: controller.signal });
     } catch (requestError) {
       if (activeRef.current && requestError.name !== "AbortError") {
         setError(getResourceErrorMessage(requestError));
       }
       savingRef.current = false;
+      releaseEditLock();
       if (activeRef.current) {
         requestRef.current = null;
         setIsSaving(false);
@@ -107,9 +147,11 @@ function AddResourceModal({ initialType, onClose, onCreated }) {
     }
 
     if (!activeRef.current || controller.signal.aborted) {
+      releaseEditLock();
       return;
     }
 
+    releaseEditLock();
     requestRef.current = null;
     savingRef.current = false;
     isDirtyRef.current = false;
@@ -118,7 +160,11 @@ function AddResourceModal({ initialType, onClose, onCreated }) {
       dialogRef.current.close();
     }
     onCloseRef.current();
-    await onCreatedRef.current(resource);
+    if (initialResource) {
+      await onUpdatedRef.current(resource, initialResource, editFeedbackSequenceRef.current);
+    } else {
+      await onCreatedRef.current(resource);
+    }
   }
 
   function handleCancel(event) {
@@ -140,10 +186,12 @@ function AddResourceModal({ initialType, onClose, onCreated }) {
       <header className="sticky top-0 z-20 flex items-start justify-between gap-4 border-b border-border bg-surface px-5 py-4 sm:px-7">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-heading" id="add-resource-heading">
-            Add a resource
+            {initialResource ? "Edit resource" : "Add a resource"}
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Capture a note, link, article or video for your personal library.
+            {initialResource
+              ? "Update the saved details in your personal library."
+              : "Capture a note, link, article or video for your personal library."}
           </p>
         </div>
         <button
@@ -201,6 +249,7 @@ function AddResourceModal({ initialType, onClose, onCreated }) {
         )}
         <ResourceForm
           initialType={initialType}
+          initialResource={initialResource}
           isSaving={isSaving}
           onDirtyChange={(dirty) => {
             isDirtyRef.current = dirty;

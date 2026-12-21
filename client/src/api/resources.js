@@ -1,6 +1,7 @@
 import { requestApi } from "./request.js";
 
 const resourceTypes = ["note", "bookmark", "article", "youtube"];
+export const RESOURCE_PAGE_SIZE = 12;
 
 export function getResourceViewKey(userId, { type, view, page }) {
   return JSON.stringify([userId, type || "", view, page]);
@@ -60,7 +61,11 @@ function isValidLibraryResource(resource) {
 }
 
 export async function fetchResources(accessToken, { type, view = "all", page = 1, signal }) {
-  const query = new URLSearchParams({ view, page: String(page), limit: "12" });
+  const query = new URLSearchParams({
+    view,
+    page: String(page),
+    limit: String(RESOURCE_PAGE_SIZE),
+  });
   if (type) {
     query.set("type", type);
   }
@@ -71,7 +76,7 @@ export async function fetchResources(accessToken, { type, view = "all", page = 1
     !Array.isArray(result.items) ||
     !result.items.every(isValidLibraryResource) ||
     result.page !== page ||
-    result.limit !== 12 ||
+    result.limit !== RESOURCE_PAGE_SIZE ||
     !isNonnegativeInteger(result.total)
   ) {
     throw new Error("api-invalid-response");
@@ -93,6 +98,58 @@ export async function createResource(accessToken, resource, { signal } = {}) {
   return result.resource;
 }
 
+function mapResourceMutationError(status) {
+  if (status === 404) {
+    return "resource-not-found";
+  }
+  if (status === 409) {
+    return "resource-duplicate";
+  }
+  if (status === 400) {
+    return "resource-invalid";
+  }
+  if (status === 401 || status === 403) {
+    return "api-auth-rejected";
+  }
+  return "api-unavailable";
+}
+
+export async function updateResource(accessToken, resourceId, changes, { signal } = {}) {
+  if (
+    !changes ||
+    typeof changes !== "object" ||
+    Array.isArray(changes) ||
+    Object.keys(changes).length === 0
+  ) {
+    throw new Error("resource-invalid");
+  }
+
+  const result = await requestApi(`/resources/${encodeURIComponent(resourceId)}`, accessToken, {
+    body: changes,
+    method: "PATCH",
+    mapHttpError: mapResourceMutationError,
+    signal,
+  });
+
+  if (
+    result?.success !== true ||
+    !isValidLibraryResource(result.resource) ||
+    result.resource._id !== resourceId
+  ) {
+    throw new Error("api-invalid-response");
+  }
+
+  return result.resource;
+}
+
+export async function deleteResource(accessToken, resourceId, { signal } = {}) {
+  await requestApi(`/resources/${encodeURIComponent(resourceId)}`, accessToken, {
+    method: "DELETE",
+    mapHttpError: mapResourceMutationError,
+    signal,
+  });
+}
+
 export function getResourceErrorMessage(error) {
   const messages = {
     "api-not-configured": "The API address is not configured for this application.",
@@ -101,6 +158,7 @@ export function getResourceErrorMessage(error) {
     "api-invalid-response": "The API returned an unexpected response. Please retry.",
     "resource-duplicate": "This resource is already saved in your library.",
     "resource-invalid": "Some details are invalid. Review the fields and try again.",
+    "resource-not-found": "This resource is no longer available. Refresh your library and retry.",
   };
 
   return messages[error?.message] || "Something went wrong. Please try again.";

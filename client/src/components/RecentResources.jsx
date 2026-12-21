@@ -2,7 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import ResourceCard from "./ResourceCard.jsx";
 
-function RecentResources({ resources, total }) {
+function RecentResources({ resources, total, actions }) {
   const recentResources = resources.slice(0, 3);
 
   return (
@@ -22,7 +22,12 @@ function RecentResources({ resources, total }) {
       {recentResources.length > 0 ? (
         <div className="grid w-full grid-cols-1 items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
           {recentResources.map((resource) => (
-            <ResourceCard key={resource._id} resource={resource} variant="compact" />
+            <ResourceCard
+              actions={actions}
+              key={resource._id}
+              resource={resource}
+              variant="compact"
+            />
           ))}
         </div>
       ) : (

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
-import { getResourceViewKey } from "../api/resources.js";
+import { getResourceViewKey, RESOURCE_PAGE_SIZE } from "../api/resources.js";
 import ResourceCard from "../components/ResourceCard.jsx";
 import ResourceListLoadingState from "../components/ResourceListLoadingState.jsx";
 import useResources from "../hooks/useResources.js";
@@ -62,7 +62,9 @@ function getPage(searchParams) {
   }
 
   const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && Number.isSafeInteger((parsed - 1) * 12) ? parsed : 1;
+  return Number.isSafeInteger(parsed) && Number.isSafeInteger((parsed - 1) * RESOURCE_PAGE_SIZE)
+    ? parsed
+    : 1;
 }
 
 function LibraryPage({ path, userId }) {
@@ -70,6 +72,7 @@ function LibraryPage({ path, userId }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const page = getPage(searchParams);
   const {
+    applyMutation,
     data,
     error,
     key: dataKey,
@@ -82,7 +85,12 @@ function LibraryPage({ path, userId }) {
     view: viewDetails.view,
     page,
   });
-  const { openResourceModal, registerResourceCreatedHandler } = useOutletContext();
+  const {
+    cardActions,
+    openResourceModal,
+    registerResourceCreatedHandler,
+    registerResourceMutationHandler,
+  } = useOutletContext();
   const [creationFeedback, setCreationFeedback] = useState(null);
   const count = data?.total;
   const pageCount = data ? Math.ceil(data.total / data.limit) : 0;
@@ -150,6 +158,30 @@ function LibraryPage({ path, userId }) {
     () => registerResourceCreatedHandler(handleCreated),
     [handleCreated, registerResourceCreatedHandler],
   );
+  const handleResourceMutation = useCallback(
+    async ({ kind, resource, previous }) => {
+      applyMutation({ kind, resource, previous });
+      const membershipRemoved =
+        kind === "deleted" ||
+        (viewDetails.view === "inbox" &&
+          previous.status === "inbox" &&
+          resource.status !== "inbox") ||
+        (viewDetails.view === "favourites" && previous.isFavourite && !resource.isFavourite);
+      if (membershipRemoved) {
+        document.getElementById("library-heading")?.focus();
+      }
+      if (membershipRemoved && data && page > 1 && data.total - 1 <= (page - 1) * data.limit) {
+        setPage(page - 1);
+        return;
+      }
+      await refresh(page);
+    },
+    [applyMutation, data, page, refresh, setPage, viewDetails.view],
+  );
+  useEffect(
+    () => registerResourceMutationHandler(handleResourceMutation),
+    [handleResourceMutation, registerResourceMutationHandler],
+  );
 
   const matchesRefreshTarget =
     creationFeedback?.type === "refreshing" && dataKey === viewKeyForPage(creationFeedback.page);
@@ -191,6 +223,7 @@ function LibraryPage({ path, userId }) {
           <h1
             className="mt-2 wrap-break-word text-3xl font-bold tracking-tight text-heading sm:text-4xl"
             id="library-heading"
+            tabIndex={-1}
           >
             {viewDetails.heading}
           </h1>
@@ -347,7 +380,7 @@ function LibraryPage({ path, userId }) {
         <>
           <div className="mt-4 grid w-full grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {data.items.map((resource) => (
-              <ResourceCard key={resource._id} resource={resource} />
+              <ResourceCard actions={cardActions} key={resource._id} resource={resource} />
             ))}
           </div>
           {pageCount > 1 && (

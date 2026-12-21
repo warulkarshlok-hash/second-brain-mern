@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
   BookOpen,
   Globe,
   Inbox,
   Link as LinkIcon,
+  MoreHorizontal,
   NotebookPen,
   Play,
   Star,
   Video,
+  X,
 } from "lucide-react";
 import NoteReadingDialog from "./NoteReadingDialog.jsx";
 
@@ -128,10 +131,25 @@ function getReadingTime(content = "") {
   return `${Math.max(1, Math.ceil(words / 200))} min read`;
 }
 
-function ResourceCard({ resource, variant = "full" }) {
+function ResourceCard({ resource, variant = "full", actions }) {
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
   const [isNoteOpen, setIsNoteOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState(null);
+  const [notePreviewLines, setNotePreviewLines] = useState(1);
+  const notePreviewRef = useRef(null);
+  const notePreviewTextRef = useRef(null);
+  const menuRef = useRef(null);
+  const menuTriggerRef = useRef(null);
+  const focusMenuAfterOpenRef = useRef(false);
   const compact = variant === "compact";
+  const menuOpen = actions?.menuResourceId === resource._id;
+  const onMenuOpen = actions?.openMenu || (() => {});
+  const onMenuClose = actions?.closeMenu;
+  const onEdit = actions?.edit || (() => {});
+  const onDelete = actions?.remove || (() => {});
+  const onToggleFavourite = actions?.toggleFavourite || (() => {});
+  const onSetStatus = actions?.setStatus || (() => {});
+  const isMutating = actions?.isPending?.(resource._id) || false;
   const details = resourceDetails[resource.type] || resourceDetails.bookmark;
   const { Icon } = details;
   const url = getHttpUrl(resource.url);
@@ -143,6 +161,14 @@ function ResourceCard({ resource, variant = "full" }) {
       .trim()
       .toLowerCase()
       .replace(/^www\./, "") === hostname;
+  const linkPrimary = platform?.name || hostname || "Website";
+  const linkSecondary =
+    platform?.identity ||
+    (url?.pathname && url.pathname !== "/"
+      ? `${url.pathname}${url.search}`
+      : titleMatchesHostname
+        ? "Open website"
+        : "Website link");
   const videoId =
     resource.type === "youtube" &&
     typeof resource.youtubeVideoId === "string" &&
@@ -155,11 +181,121 @@ function ResourceCard({ resource, variant = "full" }) {
   const hiddenTagCount = tags.length - shownTags.length;
   const createdLabel = getCreatedLabel(resource.createdAt);
   const description = typeof resource.description === "string" ? resource.description.trim() : "";
+  const closeMenu = useCallback(
+    (restoreFocus = false) => {
+      onMenuClose?.(restoreFocus);
+      if (restoreFocus) {
+        menuTriggerRef.current?.focus();
+      }
+    },
+    [onMenuClose],
+  );
+
+  useEffect(() => {
+    const preview = notePreviewRef.current;
+    const text = notePreviewTextRef.current;
+    if (!preview || !text || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+
+    let active = true;
+    const observer = new ResizeObserver(() => {
+      if (!active) {
+        return;
+      }
+      const lineHeight = Number.parseFloat(window.getComputedStyle(text).lineHeight);
+      if (!Number.isFinite(lineHeight) || lineHeight <= 0) {
+        return;
+      }
+
+      const lines = Math.max(1, Math.floor(preview.clientHeight / lineHeight));
+      setNotePreviewLines((current) => (current === lines ? current : lines));
+    });
+    observer.observe(preview);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (menuOpen && focusMenuAfterOpenRef.current) {
+      menuRef.current?.querySelector("button")?.focus();
+      focusMenuAfterOpenRef.current = false;
+    }
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return undefined;
+    }
+    function dismissOutside(event) {
+      if (
+        !menuRef.current?.contains(event.target) &&
+        !menuTriggerRef.current?.contains(event.target)
+      ) {
+        closeMenu(false);
+      }
+    }
+    function dismissEscape(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenu(true);
+      }
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("keydown", dismissEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("keydown", dismissEscape);
+    };
+  }, [closeMenu, menuOpen]);
+
+  function openMenu(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 224;
+    const menuHeight = resource.status === "inbox" ? 188 : 156;
+    const left = Math.max(8, Math.min(bounds.right - menuWidth, window.innerWidth - menuWidth - 8));
+    const top =
+      bounds.bottom + menuHeight > window.innerHeight - 8
+        ? Math.max(8, bounds.top - menuHeight - 6)
+        : bounds.bottom + 6;
+    setMenuPosition({ left, top });
+    menuTriggerRef.current = event.currentTarget;
+    focusMenuAfterOpenRef.current = true;
+    onMenuOpen(resource._id);
+  }
+
+  function handleMenuKeyDown(event) {
+    if (event.key === "Tab") {
+      closeMenu(true);
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      return;
+    }
+    const items = [...(menuRef.current?.querySelectorAll('[role="menuitem"]') || [])];
+    if (!items.length) {
+      return;
+    }
+    event.preventDefault();
+    const currentIndex = items.indexOf(document.activeElement);
+    const nextIndex =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? items.length - 1
+          : (currentIndex + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+    items[nextIndex].focus();
+  }
 
   return (
     <>
       <article
-        className={`group flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border shadow-sm transition-[transform,box-shadow,border-color] hover:-translate-y-0.5 hover:shadow-md motion-reduce:transform-none motion-reduce:transition-none ${
+        className={`group flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border shadow-sm transition-[transform,box-shadow,border-color] hover:-translate-y-0.5 hover:shadow-md motion-reduce:transform-none motion-reduce:transition-none ${
           resource.type === "note"
             ? "border-resource-note/20 bg-resource-note/5 hover:border-resource-note/40"
             : "border-border bg-surface hover:border-primary/30"
@@ -209,27 +345,62 @@ function ResourceCard({ resource, variant = "full" }) {
           )
         ) : null}
 
-        <div className={`flex min-w-0 flex-1 flex-col p-4 sm:p-5 ${compact ? "sm:p-4" : ""}`}>
-          <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-            <span
-              className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${details.badge} ${details.accent}`}
-            >
-              <Icon size={14} aria-hidden="true" />
-              {details.label}
-            </span>
-            <div className="flex flex-wrap justify-end gap-1.5 text-muted">
+        <div
+          className={`flex min-h-0 min-w-0 flex-1 flex-col p-4 sm:p-5 ${compact ? "sm:p-4" : ""}`}
+        >
+          <div className="flex min-w-0 items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span
+                className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${details.badge} ${details.accent}`}
+              >
+                <Icon size={14} aria-hidden="true" />
+                {details.label}
+              </span>
               {resource.status === "inbox" && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-background px-2 py-1 text-[11px]">
-                  <Inbox size={12} aria-hidden="true" />
-                  Inbox
+                <span className="inline-flex items-center gap-1 rounded-full bg-background px-2 py-1 text-[11px] text-muted">
+                  <Inbox size={12} aria-hidden="true" /> Inbox
                 </span>
               )}
-              {resource.isFavourite && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-background px-2 py-1 text-[11px]">
-                  <Star size={12} aria-hidden="true" />
-                  Favourite
-                </span>
-              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                aria-label={resource.isFavourite ? "Remove from favourites" : "Add to favourites"}
+                aria-pressed={resource.isFavourite}
+                aria-busy={isMutating}
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-50 ${
+                  resource.isFavourite ? "text-amber-500" : "text-muted hover:text-amber-500"
+                }`}
+                disabled={isMutating}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onToggleFavourite(resource);
+                }}
+                type="button"
+              >
+                <Star
+                  fill={resource.isFavourite ? "currentColor" : "none"}
+                  size={18}
+                  aria-hidden="true"
+                />
+              </button>
+              <button
+                aria-controls={`resource-actions-${resource._id}`}
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                aria-label={`Actions for ${resource.title}`}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-background hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-50"
+                disabled={isMutating}
+                onClick={menuOpen ? () => closeMenu(true) : openMenu}
+                ref={menuTriggerRef}
+                type="button"
+              >
+                {menuOpen ? (
+                  <X size={18} aria-hidden="true" />
+                ) : (
+                  <MoreHorizontal size={19} aria-hidden="true" />
+                )}
+              </button>
             </div>
           </div>
 
@@ -263,11 +434,9 @@ function ResourceCard({ resource, variant = "full" }) {
                 )}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block wrap-break-word text-sm font-semibold">
-                  {platform?.name || hostname || "Website"}
-                </span>
+                <span className="block wrap-break-word text-sm font-semibold">{linkPrimary}</span>
                 <span className="mt-0.5 block wrap-break-word text-xs text-muted">
-                  {platform?.identity || hostname || "Saved link"}
+                  {linkSecondary}
                 </span>
               </span>
               <ArrowUpRight className="shrink-0" size={16} aria-hidden="true" />
@@ -284,14 +453,26 @@ function ResourceCard({ resource, variant = "full" }) {
             <p className="mt-1 text-xs text-muted">{getReadingTime(resource.content)}</p>
           )}
 
-          <div className={`${compact ? "min-h-12" : "min-h-16"} mt-3`}>
+          <div
+            className={
+              resource.type === "note"
+                ? "mt-3 flex min-h-0 min-w-0 flex-1 flex-col"
+                : `${compact ? "min-h-12" : "min-h-16"} mt-3`
+            }
+          >
             {resource.type === "note" && resource.content ? (
               <>
-                <p className="line-clamp-3 whitespace-pre-wrap wrap-break-word text-sm leading-6 text-muted">
-                  {resource.content}
-                </p>
+                <div ref={notePreviewRef} className="min-h-0 min-w-0 flex-1 overflow-hidden">
+                  <p
+                    className="line-clamp-1 whitespace-pre-wrap wrap-break-word text-sm leading-6 text-muted"
+                    ref={notePreviewTextRef}
+                    style={{ WebkitLineClamp: notePreviewLines }}
+                  >
+                    {resource.content}
+                  </p>
+                </div>
                 {description && (
-                  <p className="mt-2 line-clamp-2 wrap-break-word text-xs leading-5 text-muted">
+                  <p className="mt-2 shrink-0 line-clamp-2 wrap-break-word text-xs leading-5 text-muted">
                     {description}
                   </p>
                 )}
@@ -369,6 +550,55 @@ function ResourceCard({ resource, variant = "full" }) {
         </div>
       </article>
       {isNoteOpen && <NoteReadingDialog resource={resource} onClose={() => setIsNoteOpen(false)} />}
+      {menuOpen &&
+        menuPosition &&
+        createPortal(
+          <div
+            id={`resource-actions-${resource._id}`}
+            aria-label={`Actions for ${resource.title}`}
+            className="z-[100] max-h-[calc(100dvh-1rem)] w-56 overflow-y-auto rounded-xl border border-border bg-surface p-1.5 shadow-xl"
+            onKeyDown={handleMenuKeyDown}
+            ref={menuRef}
+            role="menu"
+            style={{ left: menuPosition.left, position: "fixed", top: menuPosition.top }}
+          >
+            <button
+              className="flex min-h-10 w-full items-center rounded-lg px-3 text-left text-sm text-heading hover:bg-background focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={() => {
+                closeMenu(false);
+                onEdit(resource, menuTriggerRef.current);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              Edit resource
+            </button>
+            <button
+              className="flex min-h-10 w-full items-center rounded-lg px-3 text-left text-sm text-heading hover:bg-background focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={() => {
+                closeMenu(true);
+                onSetStatus(resource, resource.status === "inbox" ? "organized" : "inbox");
+              }}
+              role="menuitem"
+              type="button"
+            >
+              {resource.status === "inbox" ? "Mark as organized" : "Move to Inbox"}
+            </button>
+            <button
+              className="flex min-h-10 w-full items-center rounded-lg px-3 text-left text-sm text-danger hover:bg-danger/5 focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={() => {
+                const trigger = menuTriggerRef.current;
+                closeMenu(false);
+                onDelete(resource, trigger);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              Delete resource
+            </button>
+          </div>,
+          document.body,
+        )}
     </>
   );
 }
