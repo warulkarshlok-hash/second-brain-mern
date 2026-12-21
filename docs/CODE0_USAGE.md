@@ -1,291 +1,122 @@
-# Code0 development log
+# Second Brain — Code0 development log
 
-## Activity 1 — Reviewing the architecture before implementation
+I used the Code0 VS Code extension (CodeZero) with GitHub Copilot as the provider. This log covers five decisions and the checks I ran while building [Second Brain](https://mysecondbrainapp.vercel.app). I also used ChatGPT for review and debugging, and later used GitHub Copilot directly. I describe those contributions separately below.
 
-**19 December 2026 · CodeZero in VS Code · Copilot provider**
+## Activity 1 — Planning how to capture and retrieve resources
 
-### Task
+**19 December 2026**
 
-I asked CodeZero to read the README and [project plan](PROJECT_PLAN.md), then recommend a MERN architecture, data model, API, authorization strategy and three-day implementation sequence. I requested analysis only.
+### How Code0 helped
 
-### How CodeZero helped
+I asked Code0 to read the README and [project plan](PROJECT_PLAN.md) and propose a MERN architecture, data model, authorization strategy and implementation sequence. I requested analysis only. Code0 recommended a single Resource collection, a shared API client and separate HTTP and resource logic. It identified account isolation as an early testing priority.
 
-CodeZero recommended one Resource collection for all four resource types, a shared API client and a clear split between HTTP handling and resource logic. It identified user isolation as an early testing priority and suggested filtering Inbox and Favourites through the same list endpoint.
+### What I reviewed and verified
 
-### Review and decisions
+I reviewed the proposal with ChatGPT and compared it with the workflows in the plan. I revisited these decisions once the features were working.
 
-The design review below was assisted by ChatGPT. It compares the recommendations with the planned workflows and MongoDB documentation. Runtime verification is pending.
-
-| Recommendation | Decision and reason |
-| --- | --- |
-| Keep separate client and server applications | Adopt. The Express app can be tested separately from database startup and the HTTP listener. |
-| Use a feature directory for each view | Simplify. Inbox and Favourites reuse the same resource list. |
-| Require a title for every resource | Require a stored title but derive it from the hostname for URL-only capture. This keeps saving a link to one step. |
-| Add separate favourite and organize routes | Use CodeZero's alternative of one validated PATCH request with explicit values. Repeating a request leaves the same state. |
-| Use a unique sparse compound index for owner and URL | Replace with a partial unique index. Every note has an owner, so a sparse index can include notes even when the URL is absent. |
-| Deploy on the last day | Move the first deployment to day two to allow time for callback and API configuration fixes. |
-
-### Independent verification checklist
-
-Record actual results here after performing each check. These are planned checks, not completed tests.
-
-- [ ] Compare Quick Capture with the project plan and explain how the stored title is produced when only a URL is submitted.
-- [ ] Read the MongoDB [sparse](https://www.mongodb.com/docs/manual/core/index-sparse/) and [partial](https://www.mongodb.com/docs/manual/core/index-partial/) index rules. Explain which documents each index includes.
-- [ ] With the index built, save two notes without URLs under one account. Expect both to succeed.
-- [ ] Save the same URL twice under one account and once under another. Expect 201, 409 and 201 respectively.
-- [ ] Verify that the second account cannot list, read, change or delete the first account's note. Check dashboard counts too.
+- **Quick Capture.** Requiring a title during capture would add a step. I kept the stored title mandatory and let the application derive it from the hostname for URL-only submissions. I saw saved links with titles such as `github.com` alongside their profile details.
+- **Library views.** I chose one list endpoint and a shared page for Inbox and Favourites. I later checked both views by moving an item and toggling its favourite status.
+- **Updates.** I chose one validated `PATCH` request with explicit field values. Sending the same favourite value twice leaves the resource in the same state.
+- **Indexes.** Code0 initially suggested a sparse unique index on owner and URL. Every note has an owner, so a compound sparse index can still include notes without URLs. I chose a partial unique index and tested that decision in Activity 2.
 
 ### Outcome
 
-The [architecture decision document](ARCHITECTURE.md) defines the first release. The first implementation milestone is authenticated capture and retrieval for two independent accounts. No application code was generated during this CodeZero activity.
+I kept the React client and Express server separate so I could test the API independently of the production database and HTTP listener. The [architecture document](ARCHITECTURE.md) records the design. Code0 generated no application code during this planning activity.
 
----
+## Activity 2 — Connecting MongoDB and validating resources
 
-## # Activity 2 — MongoDB Integration and Resource Data Modelling
+**19 December 2026**
 
-**Date:** 19 December 2026
+### How Code0 helped
 
-**Tool:** CodeZero VS Code Extension
+After reviewing the existing server and configuration template, Code0 proposed a startup sequence and implemented a reusable Mongoose connection function. It also helped build a shared Resource schema for notes, bookmarks, articles and YouTube videos, with conditional validation, normalized tags, immutable owner and type fields, timestamps and database indexes.
 
-**AI Provider:** GitHub Copilot
+### What I reviewed and changed
 
-### Objective
+I used ChatGPT to review the generated code. I separated missing configuration, database connection failure and HTTP startup failure so I could diagnose startup problems without logging credentials. I also made note content conditionally required, disabled automatic conversion of non-array tag inputs and replaced loose equality checks flagged by ESLint.
 
-Integrate MongoDB Atlas with the existing Express application
-while ensuring that the server starts only after a successful
-database connection.
+I kept the compound listing index and limited URL uniqueness to the same owner and normalized URL. The [sparse index](https://www.mongodb.com/docs/manual/core/index-sparse/) and [partial index](https://www.mongodb.com/docs/manual/core/index-partial/) rules explain why the distinction matters.
 
-### How I used CodeZero
+### What I independently verified
 
-I asked CodeZero to review the existing backend structure,
-project architecture and environment configuration template
-before implementing database connectivity using Mongoose.
+I used temporary environment overrides for failure tests so I could keep my local configuration intact.
 
-I requested an implementation plan first and reviewed its
-recommendations before approving the changes.
+- With a valid URI, MongoDB connected before Express began accepting requests.
+- A missing URI produced a configuration error. An unreachable database produced a connection error. Failed startup exited with code 1.
+- The logs I inspected contained no database credentials.
 
-### CodeZero's contribution
-
-- Created a reusable database connection function.
-- Implemented asynchronous connectivity using Mongoose.
-- Added validation for the MongoDB connection string.
-- Updated the server startup sequence.
-- Implemented database connection failure handling.
-
-### Files involved
-
-- server/src/config/db.js
-- server/src/server.js
-- server/.env.example (manually configured)
-
-### Review and improvements
-
-During a review assisted by ChatGPT, I identified that the
-initial implementation displayed the same generic error
-message for missing configuration and connection failures.
-
-I updated the error handling to distinguish these scenarios
-while keeping sensitive database information private.
-
-I also separated HTTP server startup errors from database
-connection errors.
-
-### Independent verification
-
-I tested the implementation locally using valid and
-intentionally invalid environment configurations.
-
-| Test case | Actual outcome | Result |
-| --- | --- | --- |
-| Valid MongoDB URI | Database connected successfully | Passed |
-| Missing MongoDB URI | Configuration error displayed | Passed |
-| Unreachable database | Connection failure handled | Passed |
-| Failed startup | Process terminated with exit code 1 | Passed |
-| Startup sequence | Database connected before Express started | Passed |
-| Credential protection | No credentials appeared in tested logs | Passed |
-
-The failure scenarios were tested using temporary environment
-variable overrides without modifying the original .env file.
-
-### Final outcome
-
-The backend connects successfully to MongoDB Atlas before
-accepting API requests. Missing configuration and connection
-failures are handled with clear error messages and a non-zero
-exit status.
-
-### Key learning
-
-This activity helped me understand asynchronous server
-initialization, database connection management, environment
-variables and the importance of independently testing
-AI-generated implementations.
-
-### Resource Schema Development
-
-After successfully integrating MongoDB Atlas, I used CodeZero
-to assist with designing and implementing a shared Mongoose
-Resource model for notes, bookmarks, articles and YouTube videos.
-
-I provided the required fields, validation constraints and
-indexing strategy based on the existing project architecture.
-
-### CodeZero's Contribution
-
-- Generated a reusable Mongoose Resource schema.
-- Implemented resource-specific conditional validation.
-- Added tag normalization and duplicate tag removal.
-- Configured immutable ownership and resource type fields.
-- Implemented compound and partial unique indexes.
-- Added automatic timestamps and default field values.
-
-### Files Involved
-
-- server/src/models/Resource.js
-
-### Review and Improvements
-
-During a code review assisted by ChatGPT, I identified several
-areas requiring improvement in the generated implementation.
-
-| Area | Finding | Improvement |
-| --- | --- | --- |
-| Note validation | Missing content could bypass custom validation | Added conditional required validation |
-| Tag validation | Non-array inputs could be automatically converted | Disabled automatic non-array casting |
-| Equality comparisons | Loose equality conflicted with ESLint rules | Replaced with strict equality |
-| Database indexing | Compound index matched retrieval requirements | Retained implementation |
-| Duplicate prevention | Partial unique index supported multiple notes | Retained for database testing |
-
-### Verification
-
-- Successfully executed frontend and backend ESLint checks.
-- Verified consistent formatting using Prettier.
-- Reviewed the index definitions against the documented architecture.
-
-### Automated Testing and Independent Verification
-
-I executed 29 automated tests locally to verify the Resource
-model implementation and its database constraints.
-
-The test suite was prepared with ChatGPT assistance using
-Node.js's built-in test runner and mongodb-memory-server-core.
-
-| Test Category | Passed | Failed |
-| --- | --- | --- |
-| Schema validation | 24 | 0 |
-| MongoDB integration | 5 | 0 |
-| Total | 29 | 0 |
-
-The tests verified:
-
-- Required fields and resource-specific validation.
-- Empty and whitespace-only note rejection.
-- URL validation and YouTube video ID validation.
-- Tag normalization and duplicate removal.
-- Default resource properties.
-- Multiple notes belonging to the same user.
-- Duplicate URL prevention for individual users.
-- Independent URL storage across different users.
-- Duplicate prevention during resource updates.
-
-Database integration tests were executed using an isolated
-MongoDB instance without affecting the Atlas application database.
-
-### Final Verification Outcome
-
-All 29 automated tests passed successfully in my local
-development environment.
-
-This activity demonstrated the importance of reviewing
-AI-generated implementations, identifying validation gaps
-and independently verifying database behaviour before
-integrating the model with backend APIs.
+I ran 29 tests prepared with ChatGPT assistance using Node's test runner and `mongodb-memory-server-core`. All 24 schema checks and all 5 database integration checks passed. The tests covered blank notes, URLs, YouTube IDs, tags, defaults and duplicate prevention. I also ran ESLint and Prettier.
 
 ### Outcome
 
-The Resource model now provides a shared structure for four
-resource types with conditional validation, tag normalization,
-ownership fields and database index definitions.
+The isolated database tests showed that one owner could save multiple notes without URLs. A duplicate URL for that owner was rejected on creation and update, while a different owner could save the same URL. These checks ran independently of the Atlas application database.
 
----
+**Relevant files** — `server/src/config/db.js`, `server/src/server.js`, `server/src/models/Resource.js` and the manually configured `server/.env.example`.
 
-## Activity 3 — Authentication and API Security
+## Activity 3 — Verifying identity before opening the workspace
 
-**Date:** 19–20 December 2026  
-**Tool:** CodeZero VS Code Extension  
-**AI Provider:** GitHub Copilot
+**19–20 December 2026 · Deployment follow-up on 21 December**
 
-### Objective
+### How Code0 helped
 
-Implement Auth0 authentication for the Express API and React
-client. Verify access tokens on protected requests and confirm
-the signed-in user's identity with the API before opening the
-workspace.
+Code0 integrated Auth0 Universal Login and logout in React, added API token validation for the configured issuer, audience and RS256 algorithm, and implemented `GET /api/auth/me`. It also added tests using locally signed tokens and an isolated HTTPS issuer.
 
-### CodeZero's contribution
+### What I reviewed and changed
 
-- Added backend JWT verification with the configured Auth0
-  issuer and audience and the RS256 signing algorithm.
-- Added the protected `GET /api/auth/me` endpoint, which
-  returns the verified subject and rejects machine-to-machine
-  identities. The health endpoint remains public.
-- Integrated the official Auth0 React SDK for Universal Login,
-  logout and default in-memory token handling.
-- Added a client request to `/api/auth/me`; the workspace is
-  displayed only when its verified user ID matches the Auth0
-  subject.
-- Added automated authentication tests using locally signed
-  JWTs and an isolated HTTPS issuer.
+After reviewing the implementation with AI assistance, I requested several corrections from Code0.
 
-### Review and improvements
+- Reject malformed or insecure issuer URLs at startup without printing configuration values.
+- Check both the verified `gty` claim and the `@clients` subject suffix when rejecting machine identities.
+- Preserve HTTP 400, 403 and 413 responses, include a Bearer challenge for 401 and keep unexpected errors generic.
+- Fix a test helper that could supply a default subject when a test was intended to omit it.
+- Keep identity verification in a separately mounted component keyed by the signed-in subject. Cancel or ignore stale requests and preserve the original error cause in the API helper.
 
-The implementation was reviewed with AI assistance. Based on
-the review findings and local testing, I requested the
-following corrections from CodeZero.
+### What I independently verified
 
-| Area | Review finding | Correction |
-| --- | --- | --- |
-| Issuer validation | The initial backend configuration did not explicitly require an absolute HTTPS issuer URL. | Startup now rejects malformed or insecure issuer URLs without printing configuration values. |
-| Machine identities | The initial check relied on the client-credentials subject suffix and did not also check the verified `gty` claim. | The user-specific middleware rejects `gty: client-credentials` and subjects ending in `@clients`. |
-| HTTP errors | The initial error handler did not preserve all expected client error statuses or a 401 challenge. | Safe JSON handling preserves 400, 403 and 413, returns a generic 500, and includes a Bearer challenge for 401. |
-| Missing-subject test | Review found that the token helper's default subject could accidentally remain in a test intended to omit it. | The test case was revised to explicitly produce a token without a subject. |
-| React lifecycle | ESLint flagged synchronous state updates in the authentication effect. | Backend verification was moved to a separately mounted component keyed by the Auth0 subject; stale requests are aborted or ignored. |
-| Error handling | The API helper discarded the original caught error. | The generic API error now preserves the cause while retaining safe user-facing messages and AbortError behavior. |
-| Profile picture | A failed external avatar URL could leave a broken image visible. | The dashboard now falls back to a purple initials avatar for missing or failed images. |
-| Landing page | The logo appeared both in the navigation and above the hero heading. | The duplicate hero logo was removed while retaining the navigation branding and tagline. |
-| Session restoration | Browser testing showed that Auth0 session restoration can be affected by third-party cookie restrictions. | This remains a browser-dependent limitation; the tested browser restored the session when third-party cookies were permitted. |
+At this milestone, all 47 tests in the backend suite passed locally. I also ran the frontend production build and checked login, logout, the workspace and avatar rendering. ESLint identified two issues in React state updates and error handling, which were corrected.
 
-### Developer decisions
-
-- Keep the API health endpoint public and protect user-specific
-  access with verified token claims.
-- Use the Auth0 SDK's default in-memory storage; do not persist
-  access tokens in browser storage.
-- Require the API identity response to match the Auth0 `sub`
-  before displaying the workspace.
-- Keep authentication tests isolated from live Auth0 and Atlas
-  services, and keep frontend browser checks separate from
-  automated backend tests.
-
-### Verification
-
-I ran the backend test suite locally, and all 47 tests passed.
-The frontend production build also completed successfully.
-
-ESLint identified two issues related to React state updates
-and error handling. Both were addressed during the review.
-
-I manually tested login, logout, the authenticated workspace,
-profile avatar rendering and session restoration. Refreshing
-the page initially returned me to the landing page. Allowing
-third-party cookies for localhost resolved this in the
-tested browser.
+On the deployed site, refreshing `/resources` showed the landing page while the address stayed unchanged. Temporarily allowing third-party cookies restored the session. This helped me narrow the problem to session restoration.
 
 ### Outcome
 
-Auth0 now protects the API identity endpoint, and the React
-workspace requires matching Auth0 and backend identities. The
-implementation has automated backend authentication tests and
-separately reported manual frontend verification. Browser
-session restoration may still depend on third-party cookie
-settings.
+The health endpoint remains public. The workspace opens only after the API returns a verified user ID matching the Auth0 subject.
+
+The initial Code0 implementation used in-memory token storage. During deployment, I used ChatGPT to help diagnose the refresh issue. I enabled API offline access, confirmed refresh token rotation was enabled and configured the Auth0 SDK to use refresh tokens and local storage. I confirmed that refreshing worked after the change. I have not separately verified renewal after access-token expiry. Local storage also makes tokens accessible to scripts running on the application origin.
+
+## Activity 4 — Sharing resource creation and editing across views
+
+### How Code0 helped
+
+I asked Code0 to make resource creation available from every workspace route. It moved the shared dialog into the authenticated layout, added route-specific type selection and reused the same form for edits. It also connected favourite, Inbox and delete actions to the shared resource cards.
+
+### What I independently verified
+
+I checked the dashboard and library in Chrome device emulation. At widths of 404 and 440 pixels, Quick Capture and the statistics extended beyond the right edge. I asked Code0 to correct the layout constraints, then checked that the controls fit, the library cards stacked and the dialog actions remained visible.
+
+I created a note, article, profile link and YouTube resource. I edited an item, toggled favourites, moved an item between Inbox and Organized, and deleted a test resource. I repeated the main workflows on the deployed site.
+
+### Outcome
+
+The dashboard and library share a creation and editing flow. Edits send changed fields while preserving the resource type. Deletion handles an empty HTTP 204 response. The interface distinguishes a successful save from a failure to refresh the view afterward.
+
+## Activity 5 — Searching and filtering the library
+
+### How Code0 helped
+
+Code0 connected the header search, clickable tags, resource types and sort controls to the existing paginated API. It included the active query in request tracking and kept filters in the URL so users could revisit a view.
+
+### What I independently verified
+
+I tested searches, combined filters, sorting and browser Back and Forward navigation. I found a usability problem by pausing in the middle of a word. When the delayed search ran, the input lost focus and I had to click it again.
+
+After I reached the Code0 usage limit, I used GitHub Copilot directly to help correct focus and URL synchronization. My first lint run after the changes caught three assignments to React refs during rendering. I requested corrections, reran the checks and tested typing with pauses again.
+
+### Outcome
+
+I could pause and resume typing without clicking the input. The API handles filtering, ordering and result totals. I also confirmed search and navigation on the deployed application.
+
+## Verification record
+
+The counts above describe successive development milestones. The later backend run recorded 163 passing tests, including earlier coverage. I kept browser checks separate from that count. I also used GitHub Copilot directly for landing page refinements and code splitting, and ChatGPT for deployment guidance and documentation review.
+
+See the [testing report](TESTING.md) for build results, manual checks and known limitations.

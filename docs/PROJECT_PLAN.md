@@ -1,71 +1,95 @@
 # Second Brain — Project plan
 
-This repository is a fresh implementation of a personal knowledge management project. This document describes the planned release.
+[Live application](https://mysecondbrainapp.vercel.app) · [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) · [Code0 development log](CODE0_USAGE.md)
 
 ## The problem
 
 While preparing for engineering exams and interviews, I saved tutorials, articles and notes in different places. Later, I could remember why a resource mattered but often forgot its title or where I had saved it.
 
-Second Brain lets me save a resource quickly and find it later using my own words.
+I built Second Brain so I could save a link immediately, add context later and find it again using words from my own notes.
 
 ## Core workflows
 
 ### 1. Capture now, organize later
 
-1. Sign in and paste a link into Quick Capture.
-2. Save it to the Inbox without filling out a long form. Use the hostname as a temporary title and recognize supported YouTube links.
-3. Later, edit the title, add tags and write a short note about why the resource matters.
-4. Mark it organized. It leaves the Inbox and remains in All Resources.
+1. Sign in and paste a link into Quick Capture on the dashboard.
+2. Save it to the Inbox with just the URL. The app uses the hostname as a temporary title and recognizes supported YouTube videos.
+3. When there is time, edit the title, add tags and write a short description of why the resource matters.
+4. Mark the resource as organized. It leaves the Inbox and remains in All Resources.
 
 ### 2. Find a resource before an interview
 
 1. Search for “sliding window” across titles, descriptions, notes and tags.
-2. Narrow the results to videos tagged DSA, then sort by newest or oldest.
-3. Open a result, mark it as a favourite and find it again in Favourites.
+2. Narrow the results to YouTube videos tagged `dsa` and sort by newest or oldest.
+3. Open the relevant video and mark it as a favourite. Find it again in Favourites without repeating the search.
 
 ### 3. Manage personal notes
 
-Create a text note without a URL, edit it, refresh to confirm the changes persisted and delete it after confirmation. Cancelling deletion keeps the note intact.
+Create a text note without a URL, edit it and refresh the page to check that the changes persist. Cancel the first deletion attempt and confirm that the note remains. Then delete it using the confirmation dialog.
 
-## Release scope
+## First release
 
-| Area         | Planned behaviour                                                                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Identity     | Auth0 sign-in and sign-out. Express verifies access tokens and scopes reads and writes to the authenticated user.      |
-| Resources    | Create, read, edit and delete notes, articles, bookmarks and YouTube videos. Articles store a link and personal notes. |
-| Organization | Inbox, tags, favourites, type filters, keyword search and date sorting.                                                |
-| Dashboard    | Show counts by type, recent resources and a responsive capture form.                                                   |
-| Feedback     | Distinguish loading, an empty library, no search matches and a failed request. Offer retry on failure.                 |
+| Area         | Scope                                                                                                                                                    |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity     | Auth0 signup, sign-in, sign-out and session restoration. The API limits each user to their own resources.                                                |
+| Resources    | Create, view, edit and delete notes, bookmarks, articles and YouTube videos. Bookmarks include profile links. Articles can include personal annotations. |
+| Organization | Inbox and Organized states, tags, favourites, keyword search, filters, date sorting and pagination.                                                      |
+| Dashboard    | Resource counts, recent items and a Quick Capture form.                                                                                                  |
+| Feedback     | Separate loading, empty library, no matches and request failure states. Preserve failed input and offer a retry.                                         |
+
+I deferred AI summaries, conversational search, sharing and administration. The first release focuses on retrieving resources using text and tags that users save themselves.
 
 ## Implementation decisions
 
-- React and Vite provide the interface. Node.js and Express expose the REST API. Mongoose persists resources in MongoDB.
-- Use one resource collection because all four types share ownership, search and organization. Validate required fields by type.
-- Derive ownership from the verified token. Never accept a user ID from a form as proof of ownership.
-- Require nonblank content for notes. Accept only HTTP and HTTPS links. Keep query parameters that identify distinct resources.
-- Enforce URL uniqueness per owner for resources with a normalized URL. Allow multiple notes without URLs.
-- Defer AI summaries, conversational search, admin tools and sharing until the core workflows are reliable.
+- **One collection for four types.** All resources share ownership, tags, search and sorting. Type-specific validation lets a note require text while a bookmark requires a link.
+- **Ownership from the access token.** Express derives the owner from the verified Auth0 subject. The same owner filter applies to individual records, search results and dashboard counts.
+- **Duplicate detection per user.** The server derives a comparison key for HTTP and HTTPS links. It preserves meaningful query parameters and recognizes equivalent YouTube video links. A partial unique index allows multiple notes without URLs and lets different users save the same link.
+- **Shared library views.** React reuses one library page for Inbox, Favourites and type-specific views. Keeping filters in the URL supports Back and Forward navigation.
 
-## Acceptance checks
-
-- [ ] A new user sees an empty library and can save a first resource.
-- [ ] A link saved with only a URL survives refresh and can move out of the Inbox.
-- [ ] Each of the four resource types supports creation, editing and confirmed deletion.
-- [ ] Searching a phrase found only in personal notes returns the correct resource.
-- [ ] Type and tag filters work together. Clearing filters restores the full list.
-- [ ] Favourites persist after signing out and signing back in.
-- [ ] Empty notes, invalid URLs and duplicate links produce useful errors without creating extra records.
-- [ ] Two users can save the same URL independently. Neither can read, edit or delete the other's resources.
-- [ ] A private request without a token returns 401. A request for another user's item returns 404.
-- [ ] A failed API request shows a retry option. Retrying a failed save preserves form input.
-- [ ] The deployed application supports sign-in, capture, search and deletion on desktop and mobile.
+The [architecture guide](ARCHITECTURE.md) describes how the React client, Express API and MongoDB database work together.
 
 ## Delivery milestones
 
-| Date        | Target                                                                                                                                   |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| 19 December | Set up the repository, verify Code0 access and test authenticated resource APIs against MongoDB.                                         |
-| 20 December | Connect the React dashboard to the API and verify the first deployment.                                                                  |
-| 21 December | Run automated and manual checks, fix defects, verify fresh installation and publish setup instructions, limitations and a demonstration. |
+| Date             | Original target                                                                            | Recorded progress                                                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 19 December 2026 | Set up the repository, verify Code0 access and test authenticated resource operations.     | Used Code0 to review the plan. Added resource validation and database index checks. Authentication work continued into 20 December.                                  |
+| 20 December 2026 | Connect the dashboard to the API and verify the first deployment.                          | Continued authentication and workspace development. Deployment verification moved to 21 December.                                                                    |
+| 21 December 2026 | Run checks, fix defects, verify a clean installation and prepare documentation and a demo. | Deployed the client on Vercel and the API on Render with MongoDB Atlas. Resolved the database connection issue and retested session restoration on the deployed app. |
 
-Record each actual Code0 activity with its suggestion, independent verification and outcome. Keep planned checks unchecked until verified.
+## Acceptance checks
+
+Checked items reflect the recorded backend tests or manual browser checks. The [testing record](TESTING.md) lists the 163 passing backend tests, the manual results and their limitations. An unchecked item still needs verification of the full scenario.
+
+### Verified by automated backend tests
+
+- [x] A new account receives zero dashboard counts. URL-only capture creates a resource without a supplied title.
+- [x] Search matches note content and article annotations. Type and tag filters work together.
+- [x] Empty notes and invalid URLs are rejected. Duplicate URL inserts and edits are blocked for the same owner.
+- [x] Two users can save the same URL independently. Neither can read, edit or delete the other's resource by ID.
+- [x] A protected request without a token returns 401. A request for another user's resource returns 404.
+
+### Verified in the browser
+
+- [x] Sign up, sign in, view saved resources and sign out.
+- [x] Save a note, profile link, article and YouTube video.
+- [x] Edit a resource, toggle its favourite status, move it between Inbox and Organized, and delete a test item.
+- [x] Search, filter and sort resources. Navigate with Back and Forward.
+- [x] Refresh `/resources` while signed in and return to the workspace.
+- [x] Inspect the dashboard, library and creation dialog in Chrome mobile emulation.
+
+### Remaining workflow checks
+
+- [ ] Start with a new account, confirm the empty library, save a URL through Quick Capture, refresh and move that same item out of Inbox.
+- [ ] For each resource type, edit the item, refresh, cancel deletion once and then confirm deletion.
+- [ ] Search for a phrase that appears only in a personal annotation. Clear all filters and confirm the full list returns.
+- [ ] Mark a resource as a favourite, sign out and sign back into the same account. Confirm it remains in Favourites.
+- [ ] Submit an empty note, invalid URL and duplicate link. Check the visible messages and confirm the resource count stays unchanged.
+- [ ] Interrupt a save, verify the form retains its input and retry successfully without creating a duplicate.
+- [ ] On a physical phone, sign in, capture a resource, search for it and delete it.
+
+## Release follow-up
+
+- [ ] Verify setup from a clean clone using the README and both environment examples.
+- [ ] Check that the README links open the deployed app, screenshots and demonstration.
+
+The [Code0 development log](CODE0_USAGE.md) records five activities, the suggestions I reviewed, how I checked them and the resulting changes.
