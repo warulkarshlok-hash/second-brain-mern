@@ -252,6 +252,17 @@ I also used ChatGPT for review and debugging and GitHub Copilot directly for lat
 - The Auth0 SDK uses local storage for session persistence. Scripts running on the application origin can access this storage. Renewal after token expiry remains a separate verification step.
 - Browser workflows are checked manually. The automated suite covers the backend.
 
+## 📚 Documentation
+
+Detailed project documentation is available in the `docs/` directory.
+
+| Document | Description |
+| --- | --- |
+| [Project Plan](docs/PROJECT_PLAN.md) | Problem statement, development milestones, core workflows and acceptance criteria. |
+| [System Architecture](docs/ARCHITECTURE.md) | Application structure, database design, API contracts and engineering decisions. |
+| [Testing Report](docs/TESTING.md) | Automated test results, manual verification, debugging and known limitations. |
+| [Code0 Development Log](docs/CODE0_USAGE.md) | Five development activities, AI-assisted implementation, independent verification and outcomes. |
+
 ## Author
 
 Built by [Shlok Warulkar](https://github.com/warulkarshlok-hash) · [Live app](https://mysecondbrainapp.vercel.app) · [API health](https://second-brain-mern.onrender.com/api/health)
